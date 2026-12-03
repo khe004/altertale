@@ -6,14 +6,16 @@
   L.person = P;
 
   // 体量：小人物 5～9 件，大人物 10 件以上
-  L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）" };
+  L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）", pilot: "史料稀少（2～4 件，试点）" };
+  // 试点池：史料稀少的人（data/lives/pilot.js，选「史料稀少」时才载入），编纂时允许演绎细节
+  L.THIN = 5;
   // 身份：池里君主约占四成（帝王亲历的大事最多），不限身份时君主按 RULER_WEIGHT 折算，抽中的机会约降到两成
   L.ROLES = { "": "不限身份", minister: "臣将文士", ruler: "君主", consort: "后妃" };
   const ROLE_NO = { minister: 0, ruler: 1, consort: 2 };
   const RULER_WEIGHT = 0.35;
-  L.pool = (f = {}) => AT.lives.people.filter(r =>
+  L.pool = (f = {}) => (f.size === "pilot" ? AT.lives.pilot || [] : AT.lives.people).filter(r =>
     (f.era == null || f.era === "" || AT.lives.eras[r[3]] === f.era) &&
-    (!f.size || (f.size === "small" ? r[5] < 10 : r[5] >= 10)) &&
+    (!f.size || f.size === "pilot" || (f.size === "small" ? r[5] < 10 : r[5] >= 10)) &&
     (!f.role || (r[9] || 0) === ROLE_NO[f.role]));
   L.pick = (f, rand = Math.random, not) => {
     let pool = L.pool(f);
@@ -24,12 +26,14 @@
     for (const r of pool) { x -= w(r); if (x < 0) return P(r); }
     return P(pool[pool.length - 1]);
   };
-  L.find = name => { const r = AT.lives.people.find(r => r[0] === name); return r ? P(r) : null; };
+  L.find = name => { const r = AT.lives.people.find(r => r[0] === name) || (AT.lives.pilot || []).find(r => r[0] === name); return r ? P(r) : null; };
   L.book = id => AT.lives.books.find(b => b[0] === id);
   L.missing = p => p.books.filter(id => !AT.lifeBooks[id]);
 
   // 年份写法：前 206 年、公元 25 年
   L.year = y => y < 0 ? `前 ${-y} 年` : `${y} 年`;
+  // 生卒：「678–740」「?–1322」「前 300–前 250」→ [生, 卒]，不详为 null
+  L.lifeYears = p => String(p.life || "").split(/[–-]/).slice(0, 2).map(x => { const m = x.replace(/\s/g, "").match(/^(前)?(\d+)/); return m ? (m[1] ? -m[2] : +m[2]) : null; });
 
   // 此人在世亲历的事件（所在各卷，去掉身后提及；相邻两卷交界处重复的同一件事只留一条），按年月排序
   L.events = p => {
@@ -82,23 +86,37 @@
     const pl = new Map();
     for (const e of evs) { const k = e.p.split(/[、·]/)[0]; if (!pl.has(k)) pl.set(k, { n: 0, ll: e.ll, m: e.m }); pl.get(k).n++; }
     const places = [...pl].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => ({ name: k, ll: v.ll, m: v.m }));
-    // 同期他人的大事：此人在世、所在各卷、不涉及此人的战事与政事，至多 24 条，人多的优先
-    const y0 = evs[0].y - 3, y1 = evs[evs.length - 1].y + 1, seen = new Set(evs.map(e => `${e.y}|${e.t}`));
+    // 史料稀少（试点）：亲历不足 L.THIN 件，要靠同僚的经历与当时大事撑起一生，编纂时允许演绎细节
+    const thin = evs.length < L.THIN;
+    // 同期他人的大事：此人在世、所在各卷、不涉及此人的战事与政事，至多 24 条，人多的优先；
+    // 史料稀少时窗口放宽到生卒（不详则前后各十年），至多 32 条，同场人物参与的优先
+    const life = L.lifeYears(p);
+    const y0 = thin ? (life[0] != null ? life[0] + 15 : evs[0].y - 10) : evs[0].y - 3;
+    const y1 = thin ? (life[1] != null ? life[1] : evs[evs.length - 1].y + 10) : evs[evs.length - 1].y + 1;
+    const seen = new Set(evs.map(e => `${e.y}|${e.t}`)), coSet = new Set(co.map(c => c[0]));
     const bg = [];
     for (const id of p.books) for (const e of (AT.lifeBooks[id] || { events: [] }).events) {
       const [y, mo, cal, t, k, pl2, m, lon, lat, w, , , d] = e;
       if (y < y0 || y > y1 || w.includes(p.name) || seen.has(`${y}|${t}`) || !/war|pol|dip/.test(k)) continue;
-      seen.add(`${y}|${t}`); bg.push({ y, mo, cal, t, p: pl2, who: w, d, book: id });
+      seen.add(`${y}|${t}`); bg.push({ y, mo, cal, t, p: pl2, ll: [lon, lat], who: w, d, book: id, co: w.filter(x => coSet.has(x)).length });
     }
-    bg.sort((a, b) => b.who.length - a.who.length);
-    const background = bg.slice(0, 24).sort((a, b) => a.y - b.y || a.mo - b.mo).map((e, i) => ({ ...e, id: "B" + (i + 1) }));
-    return { p, bio: L.bio(p), evs, co: co.map(([n, c]) => ({ name: n, n: c, card: who(n) })), places, background };
+    bg.sort((a, b) => thin ? b.co - a.co || b.who.length - a.who.length : b.who.length - a.who.length);
+    const background = bg.slice(0, thin ? 32 : 24).sort((a, b) => a.y - b.y || a.mo - b.mo).map((e, i) => ({ ...e, id: "B" + (i + 1) }));
+    // 史料稀少时地点太少，地图撑不起来：补上同场人物所历大事的地点，凑到八处
+    // 只取离他行迹不远（八百里内，约 400 公里）的，免得地图拉到半个天下
+    const own = places.slice(), near = ll => own.some(x => km(x.ll, ll) < 400);
+    if (thin) for (const b of background.filter(b => b.co).concat(background)) {
+      if (places.length >= 8) break;
+      const k = b.p.split(/[、·]/)[0];
+      if (k && !places.some(x => x.name === k) && near(b.ll)) places.push({ name: k, ll: b.ll, m: "" });
+    }
+    return { p, bio: L.bio(p), evs, thin, co: co.map(([n, c]) => ({ name: n, n: c, card: who(n) })), places, background };
   };
 
   L.buildCompilePrompt = function (M) {
     const { p, bio, evs, co, places, background } = M;
     const vols = p.books.map(id => L.book(id)).filter(Boolean);
-    return `你在为一个历史反事实推演游戏编纂开局。玩家将扮演历史人物「${p.name}」本人，从他一生的第一件大事之前开始，亲自在场行事；他亲历的史实是这一生的骨架：照史书走就照史书发生，改了选择，此后的一生重新推演，直到他去世。你要把下面的史料整理成推演用的设定。全部用中文，不得夹杂英文字母。（史料若表明此人是女子，下文的“他”一律作“她”。）只依据下面的史料与公认的史实，不得编造史实；史料没写到的细处可以按当时制度与常理补出，但要合乎情理、不夸张。
+    return `你在为一个历史反事实推演游戏编纂开局。玩家将扮演历史人物「${p.name}」本人，从他一生的第一件大事之前开始，亲自在场行事；他亲历的史实是这一生的骨架：照史书走就照史书发生，改了选择，此后的一生重新推演，直到他去世。你要把下面的史料整理成推演用的设定。全部用中文，不得夹杂英文字母。（史料若表明此人是女子，下文的“他”一律作“她”。）${M.thin ? `此人史书记载很少，只有下面几件亲历事件；你要像《三国演义》把“过五关斩六将”从几句史文写成一回那样，以这几件史实为锚，借当时的大事、他同僚的经历和当时的制度，演绎出他一生其余的经历（下文要求里写明哪些地方可以演绎、怎样标明）。史实部分不得改动，演绎不得与史料矛盾，不得让他出现在史书写明他不在场的地方，也不得让他改变史书里大事的结局。` : "只依据下面的史料与公认的史实，不得编造史实；史料没写到的细处可以按当时制度与常理补出，但要合乎情理、不夸张。"}
 
 【此人】${p.name}${p.zi ? `，字${p.zi}` : ""}，${p.life || "生卒不详"}。${p.era}。
 ${L.plain(bio)}
@@ -120,9 +138,9 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
 
 要求：
 1. 先判断每个亲历事件里${p.name}的角色：主导（他自己的决断）、卷入（他人主导、他在场受其影响）、提及（他只是被提到，如诗文、评语、他人的经历里顺带一句）。"提及"的事件不当作他的经历，不进节拍。
-2. 把主导与卷入的事件归成 4 到 10 个"关键节点"，每个节点是他一生中一个能拍板的时刻，按时间先后。节点的 label 写史实中他此刻的做法（二十字以内，像他心里拿定的主意，如"上疏力谏，请诛安禄山"）；to 写照史推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；fulfills 列入这一段发生的事件编号；story 写照史推演时这一段的经过（一百到二百五十字，只写史料里有的事，结果照史）。最后一个节点的 to 是他去世（或史料里他最后一件事之后的结局）。
-3. 开局（start）设在第一个节点的决断之前：写出此刻的局势、他的处境与三个选项，第一个选项就是第一个节点的 label（canon: true），另两项方向不同、各有代价，都合乎他的为人。text 是开篇的一回小说（半文半白，章回体，四百到六百字，结尾落到他要拿主意的时刻，不替他做决定），title 是这一回的回目（"第一回　"开头，对仗两句）。
-4. 人物卡（cards）：${p.name}本人，以及开局与前两个节点里会出场的七到十四人；每人写此时的身份、旁人对他的称呼、阵营、性格、所求、底线、与${p.name}的关系，只依据史料。
+${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"关键节点"，按时间先后。其中史实节点覆盖主导与卷入的事件（fulfills 列入编号，story 照史）；其余为演绎节点：史书没写、但合乎他的身份、时势与同僚经历的时刻（如赴任途中、某场大事里他所处的位置、与上官同僚的交往、家中变故），label 以"演绎·"开头，fulfills 留空，story 写出细节，并在开头注明依据（如"据B3，他时任某职，当在军中"）。演绎节点不少于两个、不多于史实节点的两倍。节点的 label 写他此刻的做法（二十字以内，像他心里拿定的主意）；to 写推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；story 一百到二百五十字。最后一个节点的 to 是他去世（史书没写死因与年份的，按生卒或常理定，并在 story 里注明是演绎）。开局可以设在第一个演绎节点之前，让玩家早些上手。` : `2. 把主导与卷入的事件归成 4 到 10 个"关键节点"，每个节点是他一生中一个能拍板的时刻，按时间先后。节点的 label 写史实中他此刻的做法（二十字以内，像他心里拿定的主意，如"上疏力谏，请诛安禄山"）；to 写照史推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；fulfills 列入这一段发生的事件编号；story 写照史推演时这一段的经过（一百到二百五十字，只写史料里有的事，结果照史）。最后一个节点的 to 是他去世（或史料里他最后一件事之后的结局）。`}
+3. 开局（start）设在第一个节点的决断之前${M.thin ? "（第一个节点可以是演绎节点；此时 label 去掉“演绎·”三字作为第一个选项）" : ""}：写出此刻的局势、他的处境与三个选项，第一个选项就是第一个节点的 label（canon: true），另两项方向不同、各有代价，都合乎他的为人。text 是开篇的一回小说（半文半白，章回体，四百到六百字，结尾落到他要拿主意的时刻，不替他做决定），title 是这一回的回目（"第一回　"开头，对仗两句）。
+4. 人物卡（cards）：${p.name}本人，以及开局与前两个节点里会出场的七到十四人；每人写此时的身份、旁人对他的称呼、阵营、性格、所求、底线、与${p.name}的关系，${M.thin ? "依据史料；史料没写的可按身份与时势合理补出，但不得虚构史书里没有的重要人物（家仆、随从、无名小吏除外）" : "只依据史料"}。
 5. 阵营（factions）：二到五方，键用一到两个字（如"唐""安"），值是全称；places 给每个地点标出开局时归哪一方。
 6. 死亡：写明史实中他的死因，kind 为"自然"（病死、老死，偏离后最多推迟数年）或"情节"（被杀、战死、自尽、刑死，前提改变就可以避开）。
 7. 评分六项（scoreItems）按他的身份定，如武将可用"功业、名节、寿数、家族、故主、时势"，文臣可用"功业、名节、寿数、家族、君恩、民生"；baseline 写史书里他一生的结局，作为 60 分基准。
@@ -207,7 +225,12 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
       pre: (canonBy[e.id] || {}).pre || "局势大体如史书所载", result: cut(e.d, 90), bypass: (canonBy[e.id] || {}).bypass || "",
       role: roleOf[e.id] || "卷入" }));
     const ids = new Set(canonEvents.map(c => c.id));
-    let nodes = arr(C.nodes).map(n => ({ label: String(n.label || "").slice(0, 30), to: n.to, fulfills: arr(n.fulfills).filter(x => ids.has(x)), story: n.story || "" })).filter(n => n.label && n.to);
+    // 演绎节点（史料稀少时）：label 以「演绎·」开头，去掉前缀，story 前标明，好在原著轨上与史实分开
+    let nodes = arr(C.nodes).map(n => {
+      // 史料稀少时，不挂史实编号的节点也算演绎（模型常漏写前缀）
+      const raw = String(n.label || ""), inv = /^演绎[·・:：]?/.test(raw) || (M.thin && !arr(n.fulfills).some(x => ids.has(x)));
+      return { label: raw.replace(/^演绎[·・:：]?/, "").slice(0, 30), to: n.to, fulfills: arr(n.fulfills).filter(x => ids.has(x)), story: (inv && !/^【演绎/.test(n.story || "") ? "【演绎，史书未载】" : "") + (n.story || ""), ...(inv ? { invented: true } : {}) };
+    }).filter(n => n.label && n.to);
     if (!nodes.length) throw new Error("编纂结果里没有关键节点");
     const factions = Object.keys(C.factions || {}).length ? C.factions : { [p.era.slice(0, 1)]: p.era };
     const fk = Object.keys(factions);
@@ -243,7 +266,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
     const gauges = Object.keys(C.gauges || {}).length ? C.gauges : { "名望": ["名望", "此人的声望与士论"], "安危": ["安危", "此人的身家性命是否安稳：100 为安如泰山"], "所图": ["所图", "此人一生所求离实现还有多远"] };
     const bgBy = Object.fromEntries(arr(C.background).map(b => [b.id, b]));
     const era = {
-      id, kind: "persona", basis: "history", reign: "公元", life: { name: p.name, books: p.books },
+      id, kind: "persona", basis: "history", reign: "公元", life: { name: p.name, books: p.books, ...(M.thin ? { thin: true } : {}) },
       name: `${p.name}的一生`, title: `天命未定·${p.name}`,
       ref: `${p.name}的一生（${p.life || "生卒不详"}，${p.era}）`,
       tagline: C.tagline || L.plain(p.blurb), intro: C.intro || `这一局，你就是${p.name}本人。`,
@@ -265,7 +288,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
       tiers: TIERS, tierNote: "天数依次为 信使 / 轻骑 / 随从。信使是书信或遣去的人；轻骑是本人带少数从人疾行；随从是连同家眷、僚属、车马一起走",
       cast, cards, places: map.pos, proj: map.proj, capital: places[0].name, rivers: [], mountains: [], routes: map.routes,
       dateExample: S.date || `${yr(evs[0].y)}五月中旬`, plansHint: C.plansHint || "与他利害相关的各方",
-      setting: `${C.setting || ""}\n地图只画此人一生行迹所到的地方，驿程按直线距离估算。`,
+      setting: `${C.setting || ""}\n地图只画此人一生行迹所到的地方${M.thin ? "（及其同僚经历大事之处）" : ""}，驿程按直线距离估算。${M.thin ? "\n此人史书记载很少：原著轨上标「演绎」的节点是据时势补出的经历，不是史实；照它走与照史走同样算数，改了也不算违背史书。" : ""}`,
       canonEvents,
       background: background.map(b => ({ id: b.id, name: b.t, year: b.y, month: b.mo || 6, when: `${L.year(b.y)}${b.cal ? "，" + b.cal.split(" · ")[0] : ""}`, ref: `华夏舆图卷${(L.book(b.book) || [])[5] || ""}`,
         pre: (bgBy[b.id] || {}).pre || "天下大势照常推进", result: (bgBy[b.id] || {}).result || cut(b.d, 60) })),
@@ -296,7 +319,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
   // 投影：编纂时存的 [k, ox, oy]；早先的存档没有，按此人的行迹重算
   L.proj = function (ev) {
     if (ev.proj) return ev.proj;
-    const p = (AT.lives.people.filter(r => r[0] === ev.life.name).map(P).find(q => q.books.join() === ev.life.books.join())) || L.find(ev.life.name);
+    const p = ([...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => r[0] === ev.life.name).map(P).find(q => q.books.join() === ev.life.books.join())) || L.find(ev.life.name);
     if (!p) return null;
     // 按存下的地点坐标反推（编纂时的取景可能与现在的规则不同）
     const pl = L.material(p).places.filter(x => ev.places[x.name]);

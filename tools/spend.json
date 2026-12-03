@@ -1,5 +1,5 @@
 {
- "total": 68.8479,
+ "total": 69.5037,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -210,6 +210,24 @@
    "args": "--life 张九龄 --starts life --strategies canon --turns 2 --parallel 1",
    "calls": 4,
    "usd": 0.3666
+  },
+  {
+   "date": "2026-12-03 23:08",
+   "args": "--life 鲁肃 --runs 0",
+   "calls": 1,
+   "usd": 0.2358
+  },
+  {
+   "date": "2026-12-03 23:20",
+   "args": "--life 杨业 --runs 0（并行跑时账本互相覆盖，补记）",
+   "calls": 1,
+   "usd": 0.23
+  },
+  {
+   "date": "2026-12-03 23:20",
+   "args": "--life 芝麻李 --runs 0（并行跑时账本互相覆盖，补记）",
+   "calls": 1,
+   "usd": 0.19
   }
  ]
 }

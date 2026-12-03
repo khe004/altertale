@@ -139,6 +139,7 @@ for (const f of fs.readdirSync(path.join(__dirname, "fixtures")).filter(f => f.e
 console.log("\n== 随机一生（华夏舆图） ==");
 {
   require(path.join(ROOT, "web", "data", "lives", "index.js"));
+  require(path.join(ROOT, "web", "data", "lives", "pilot.js"));
   require(path.join(ROOT, "web", "life.js"));
   const L = AT.life, R = AT.lives.rule;
   for (const b of AT.lives.books) {
@@ -155,6 +156,14 @@ console.log("\n== 随机一生（华夏舆图） ==");
     if (!L.bio(p)) fail(`${p.name}：没有简介`);
     n++;
   }
+  let m = 0;
+  for (const r of AT.lives.pilot) {
+    const p = L.person(r), evs = L.events(p);
+    if (evs.length !== p.n || evs.length < R.pilotMin || evs.length >= R.minEvents) fail(`试点池 ${p.name}：亲历事件 ${evs.length} 件，应在 ${R.pilotMin}～${R.minEvents - 1} 件且与名单所记 ${p.n} 相符`);
+    if (evs.some(e => e.y > R.lastYear)) fail(`试点池 ${p.name}：有 ${R.lastYear} 年以后的事件`);
+    m++;
+  }
+  console.log(`  试点池 ${m} 人`);
   for (const [id, B] of Object.entries(AT.lifeBooks)) for (const e of B.events) for (const w of e[9]) if (!e[10].includes(w) && !B.people[w]) fail(`${id}：事件「${e[3]}」的人物 ${w} 不在本卷人物表`);
   console.log(`  抽签池 ${n} 人，分卷 ${Object.keys(AT.lifeBooks).length} 个`);
   // 编纂样本：用存下的真实编纂结果重新拼时代，跑一遍提示词生成与配置检查
@@ -169,7 +178,8 @@ console.log("\n== 随机一生（华夏舆图） ==");
     if (E.parseDate(st.state.date, E.yearOf(st.state.date)) == null) fail(`${f}：开局日期读不出 ${st.state.date}`);
     const g = E.newGame(era.id, "life");
     E.buildSimPrompt(g, st.state.choices[0].label, []); E.buildOrderCheckPrompt(g, "试");
-    console.log(`  ${f}：${era.canonEvents.length} 件史实、${st.canonPath.length} 个节点、${nodes.length} 处地点${notes.length ? "；修补：" + notes.join("、") : ""}`);
+    if (era.life.thin && !st.canonPath.some(b => b.invented)) fail(`${f}：史料稀少却没有演绎节点`);
+    console.log(`  ${f}：${era.canonEvents.length} 件史实、${st.canonPath.length} 个节点${era.life.thin ? `（演绎 ${st.canonPath.filter(b => b.invented).length} 个）` : ""}、${nodes.length} 处地点${notes.length ? "；修补：" + notes.join("、") : ""}`);
   }
 }
 
