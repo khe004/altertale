@@ -1369,7 +1369,7 @@ function renderMap(places, ev = era(), path = [], date = "") {
 }
 
 // 随机一生：抽签与命签。分卷包按需载入（data/lives/<卷>.js）
-const lifePick = { era: "", size: "", who: null, loading: false, error: "", compiling: false };
+const lifePick = { era: "", size: "", role: "", who: null, loading: false, error: "", compiling: false };
 // 编纂这一生，拼成时代配置，存进存档（g.lifeEra），读档时重新注册
 async function startLife() {
   const p = lifePick.who, L = AT.life;
@@ -1421,7 +1421,7 @@ function renderLifeCard() {
   const by = {}; evs.forEach(e => { by[e.k] = (by[e.k] || 0) + 1; });
   const KN = { war: "战事", pol: "政事", dip: "外交", eco: "民生", cul: "文化" };
   return `<div class="life-card">
-    <div class="life-head"><strong>${esc(p.name)}</strong>${p.zi ? `<span>字${esc(p.zi)}</span>` : ""}<span>${esc(p.life || "生卒不详")}</span><span>${esc(p.era)}</span>${facs.length ? `<span>${esc(facs.join("、"))}</span>` : ""}</div>
+    <div class="life-head"><strong>${esc(p.name)}</strong>${p.zi ? `<span>字${esc(p.zi)}</span>` : ""}<span>${esc(p.life || "生卒不详")}</span><span>${esc(p.era)}</span><span>${esc(p.role)}</span>${facs.length ? `<span>${esc(facs.join("、"))}</span>` : ""}</div>
     ${lifePick.error ? `<p class="notice">${esc(lifePick.error)}</p>` : ""}
     <p>${esc(L.plain(L.bio(p)))}</p>
     <p class="rp-m">见于华夏舆图 ${vols.map(b => `卷${cn(b[5])}《${esc(b[1])}》`).join("、")}；亲历大事 ${evs.length} 件（${Object.entries(by).map(([k, n]) => `${KN[k] || k} ${n}`).join("、")}），${esc(L.year(evs[0].y))}至${esc(L.year(evs[evs.length - 1].y))}。常相交集的人：${co.map(([n, c]) => `${esc(n)}（${c}）`).join("、")}。</p>
@@ -1494,7 +1494,8 @@ function renderIntro() {
         <p class="tag">抽一个历史人物，你就是此人。此人亲历的大事是这一生的骨架：照史书走，就照史书发生；改一个选择，此后的一生重新推演。</p>
         <div class="life-ctl">
           <select id="lifeEra"><option value="">不限朝代</option>${AT.lives.eras.filter(e => AT.life.pool({ era: e }).length).map(e => `<option${e === lifePick.era ? " selected" : ""}>${esc(e)}</option>`).join("")}</select>
-          <select id="lifeSize">${Object.entries(AT.life.SIZES).map(([k, v]) => `<option value="${k}"${k === lifePick.size ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+          <select id="lifeSize">${Object.entries(AT.life.SIZES).map(([k, v]) => `<option value="${k}"${k === lifePick.size ? " selected" : ""}>${esc(k ? v : "不限大小")}</option>`).join("")}</select>
+          <select id="lifeRole">${Object.entries(AT.life.ROLES).map(([k, v]) => `<option value="${k}"${k === lifePick.role ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
           <button class="ui-btn" id="lifeRoll" type="button">${lifePick.who ? "重抽一人" : "抽一人"}</button>
           <span class="rp-m" id="lifeCount"></span>
         </div>
@@ -1687,6 +1688,7 @@ function bindIntro() {
     count(); bindLifeCard();
     $("#lifeEra").onchange = e => { lifePick.era = e.target.value; count(); };
     $("#lifeSize").onchange = e => { lifePick.size = e.target.value; count(); };
+    $("#lifeRole").onchange = e => { lifePick.role = e.target.value; count(); };
     $("#lifeRoll").onclick = async () => {
       const p = AT.life.pick(lifePick, Math.random, lifePick.who && lifePick.who.name);
       if (!p) return;

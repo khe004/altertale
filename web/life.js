@@ -2,18 +2,27 @@
 // 依赖 AT.lives（抽签池，index.js）与 AT.lifeBooks（分卷包，按需载入）。
 (function (AT) {
   const L = AT.life = {};
-  const P = row => ({ name: row[0], zi: row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8] });
+  const P = row => ({ name: row[0], zi: row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8], role: ["臣将文士", "君主", "后妃"][row[9] || 0] });
   L.person = P;
 
   // 体量：小人物 5～9 件，大人物 10 件以上
   L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）" };
+  // 身份：池里君主约占四成（帝王亲历的大事最多），不限身份时君主按 RULER_WEIGHT 折算，抽中的机会约降到两成
+  L.ROLES = { "": "不限身份", minister: "臣将文士", ruler: "君主", consort: "后妃" };
+  const ROLE_NO = { minister: 0, ruler: 1, consort: 2 };
+  const RULER_WEIGHT = 0.35;
   L.pool = (f = {}) => AT.lives.people.filter(r =>
     (f.era == null || f.era === "" || AT.lives.eras[r[3]] === f.era) &&
-    (!f.size || (f.size === "small" ? r[5] < 10 : r[5] >= 10)));
+    (!f.size || (f.size === "small" ? r[5] < 10 : r[5] >= 10)) &&
+    (!f.role || (r[9] || 0) === ROLE_NO[f.role]));
   L.pick = (f, rand = Math.random, not) => {
     let pool = L.pool(f);
     if (not && pool.length > 1) pool = pool.filter(r => r[0] !== not);
-    return pool.length ? P(pool[Math.floor(rand() * pool.length)]) : null;
+    if (!pool.length) return null;
+    const w = r => !f.role && r[9] === 1 ? RULER_WEIGHT : 1;
+    let x = rand() * pool.reduce((n, r) => n + w(r), 0);
+    for (const r of pool) { x -= w(r); if (x < 0) return P(r); }
+    return P(pool[pool.length - 1]);
   };
   L.find = name => { const r = AT.lives.people.find(r => r[0] === name); return r ? P(r) : null; };
   L.book = id => AT.lives.books.find(b => b[0] === id);

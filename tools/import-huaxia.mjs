@@ -126,6 +126,26 @@ const rivers = GEO.rv.features.map(f => [f.properties.n || '', f.properties.m ? 
 const lakes = GEO.lk.features.filter(f => f.geometry).map(f => [f.properties.n || '', f.properties.y0 ?? null, f.properties.y1 ?? null,
   (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).map(p => dpRing(p[0]).flatMap(([x, y]) => [q(x), q(y)])).filter(l => l.length >= 8)]);
 
+// 身份：1 君主（在位的帝王、国君、可汗单于，及称帝称王的割据者），2 后妃（含临朝的太后），其余 0 臣将文士。
+// 按人名逐个判定（华夏舆图的简介没有身份字段）；同名异人用「名@时代」
+const RULERS = new Set(`郑庄公 齐桓公 晋献公 楚成王 秦穆公 晋文公 周襄王 晋惠公 楚庄王 晋景公 楚平王 阖闾 楚昭王 夫差 勾践
+  魏文侯 魏武侯 秦献公 魏惠王 秦孝公 齐威王 秦惠文王 楚怀王 秦昭襄王 赵武灵王 赵惠文王 齐湣王 嬴政 赵佗 秦二世
+  陈胜 刘邦 项羽 冒顿 汉文帝 汉景帝 汉武帝 汉昭帝 汉宣帝 呼韩邪单于 郅支单于 汉元帝 汉成帝 王莽
+  刘秀 刘玄 公孙述 刘盆子 汉明帝 汉章帝 汉和帝 汉安帝 汉顺帝 汉桓帝 汉灵帝 汉献帝 袁术
+  刘备 孙权 曹丕 刘禅 孙亮 司马炎 孙皓 司马衷 司马炽 司马伦 李雄 刘渊 慕容廆
+  石勒 司马睿 刘聪 刘曜 石虎 慕容皝 慕容儁 慕容垂 冉闵 苻坚 慕容暐 姚苌 拓跋珪 苻丕 慕容宝 苻登 赫连勃勃 姚兴 沮渠蒙逊 桓玄 刘裕
+  拓跋焘 刘义隆 刘骏 拓跋弘 刘彧 元宏 萧道成 萧衍 萧鸾 萧宝卷 元诩 元子攸 侯景 萧绎 陈霸先 宇文邕 高纬 陈顼 杨坚 杨广
+  李世民 李渊 王世充 李治 武则天 李显 李旦 默啜 李隆基 李亨 安禄山 安庆绪 史思明 李豫 李适 朱泚 李希烈 李纯 李恒@唐 李昂 李炎 李忱 李漼
+  李克用 李儇 黄巢 朱温 王建 李晔 李茂贞 钱镠 耶律阿保机
+  李存勖 李嗣源 李从珂 耶律倍 耶律德光 石敬瑭 孟昶 刘知远 郭威 李璟 刘承祐 刘承钧 刘崇 柴荣 赵匡胤
+  赵光义 李煜 李继迁 耶律隆绪 赵恒 赵祯 元昊 李谅祚 耶律洪基 赵曙 赵顼 耶律延禧 赵煦 李乾顺 赵佶 完颜阿骨打 完颜吴乞买 耶律淳 耶律大石 张邦昌 赵构 赵桓
+  刘豫 完颜亶 李仁孝 完颜雍 完颜亮 赵昚 铁木真 完颜璟 赵惇 札木合 赵扩 王罕 屈出律 完颜永济 完颜珣 窝阔台 完颜守绪 赵昀 忽必烈 蒙哥 拔都 阿里不哥 赵禥 海都 赵昺 赵昰
+  陈日烜 铁穆耳 海山 爱育黎拔力八达 和世㻋 硕德八剌 图帖睦尔 妥懽帖睦尔 韩林儿 徐寿辉 朱元璋 张士诚 陈友谅 明玉珍 爱猷识理达腊
+  朱棣 朱允炆 朱高炽 朱瞻基 黎利 朱祁镇 脱脱不花 也先 朱见深 朱祁钰 朱祐樘 朱厚照 朱厚熜 俺答 朱载坖 朱翊钧 努尔哈赤 朱常洛 皇太极 朱由检 李自成 张献忠 福临
+  朱由榔 玄烨 郑经 噶尔丹 策妄阿拉布坦 吴世璠 胤禛 弘历 颙琰 旻宁 奕詝 洪秀全 载湉 阿古柏`.split(/\s+/));
+const CONSORTS = new Set(`吕后 窦太后 王政君 窦皇后 邓绥 窦妙 贾南风 冯太后 胡太后 韦皇后 杨贵妃 述律平 萧绰 刘娥 曹皇后 高太后 孟皇后 乃马真后 谢太后 答己 郑贵妃 慈禧太后`.split(/\s+/));
+const roleOf = (name, era) => RULERS.has(name) || RULERS.has(`${name}@${era}`) ? 1 : CONSORTS.has(name) ? 2 : 0;
+
 const pool = [];
 const needBooks = new Set();
 for (const p of people) {
@@ -137,7 +157,7 @@ for (const p of people) {
   if (last > LAST_YEAR) continue;
   const era = books.find(b => b[0] === p.volumes[0].book)[2];
   const blurb = p.bio.replace(/\*\*([^*|]*\|)?([^*]*)\*\*/g, '“$2”').slice(0, 70);
-  pool.push([p.name, p.zi, p.life, eras.indexOf(era), p.volumes.map(v => v.book), life.length, first, last, blurb]);
+  pool.push([p.name, p.zi, p.life, eras.indexOf(era), p.volumes.map(v => v.book), life.length, first, last, blurb, roleOf(p.name, era)]);
   p.volumes.forEach(v => needBooks.add(v.book));
 }
 pool.sort((a, b) => a[6] - b[6] || a[0].localeCompare(b[0], 'zh'));
@@ -153,7 +173,7 @@ writeFileSync(join(OUT, 'index.js'), head +
     eras,
     // 卷：[id, 卷名, 时代, 年份, 概要, 卷次]
     books: books.filter(b => needBooks.has(b[0])),
-    // 人：[名, 字, 生卒, 时代序号, 所在各卷, 亲历事件数, 首事年, 末事年, 简介开头]
+    // 人：[名, 字, 生卒, 时代序号, 所在各卷, 亲历事件数, 首事年, 末事年, 简介开头, 身份（0 臣将文士 1 君主 2 后妃）]
     people: pool
   }) + ';\n  AT.lifeBooks = AT.lifeBooks || {};\n})(globalThis.AT = globalThis.AT || {});\n');
 
@@ -182,3 +202,6 @@ const idx = Buffer.byteLength(readFileSync(join(OUT, 'index.js')));
 console.log(`抽签池 ${pool.length} 人（亲历≥${MIN_EVENTS}，止于 ${LAST_YEAR} 年）· index.js ${(idx / 1024).toFixed(0)} KB · 分卷 ${needBooks.size} 个共 ${(bytes / 1048576).toFixed(1)} MB`);
 const byEra = eras.map((e, i) => `${e} ${pool.filter(p => p[3] === i).length}`).join('、');
 console.log(byEra);
+const nm = new Set(pool.map(p => p[0]));
+const stray = [...RULERS, ...CONSORTS].map(n => n.split('@')[0]).filter(n => !nm.has(n));
+console.log(`身份：君主 ${pool.filter(p => p[9] === 1).length}、后妃 ${pool.filter(p => p[9] === 2).length}、臣将文士 ${pool.filter(p => !p[9]).length}${stray.length ? `；名单里不在池中的：${stray.join('、')}` : ''}`);
