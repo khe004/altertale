@@ -57,6 +57,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - 测试：`node tools/playtest.js --life 张九龄 --starts life --strategies canon --turns 2`（编纂约 $0.15，每回约 $0.1；`--life-from playtest-out/life-张九龄-compile.json` 复用编纂）。编纂样本放 `tools/fixtures/lives/`，`check.js` 会重拼时代并生成提示词。
 - 已知：舆图事件的 `who` 也挂「被提及」的人（如张九龄挂在孟浩然、王维的诗事上），编纂时要分出「此人主导／被卷入／只是提及」。
 
+- 换个视角（Version 113 起）：随机一生终局列出与此人同历大事、自己也在池里的人（`AT.life.related`，按同历件数），点「以此人开局」回到开局页摆出此人。
 - 史料稀少试点（Version 111 起）：亲历 2～4 件的 1521 人单独成池（`web/data/lives/pilot.js`，选「史料稀少」才载入）。编纂时 `M.thin`：背景窗口放宽到生卒、同僚参与的大事优先、地点补到八处（只取行迹 400 公里内）；提示词允许演绎，演绎节点 `invented: true`（模型写「演绎·」前缀或不挂史实编号），原著轨上标「演绎」。样本：`tools/fixtures/lives/life-{鲁肃,杨业,芝麻李}-compile.json`。成熟后把 PILOT_MIN 并入 MIN_EVENTS 即合池。
 - 身份（Version 109 起）：抽签池每人第 10 列为身份（0 臣将文士、1 君主、2 后妃），名单手写在 `tools/import-huaxia.mjs` 的 RULERS、CONSORTS。池里君主约四成，不限身份时君主按 0.35 折算权重，抽中约两成。
 - 地图底图（Version 108 起）：`web/data/lives/geo.js` 是华夏舆图 basemaps/china 的今地级区拼块（拓扑简化，约 380 KB，进游戏才载入）、河流、湖泊；分卷包的 `terr` 是该卷各拼块归哪个种子点、种子点随时间归哪方。`AT.life.basemap(era, 公历年)` 画海陆、当时疆域（按当回日期）、海岸、疆界、河湖；投影存在 `era.proj`，早先存档按地点坐标反推。

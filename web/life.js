@@ -64,6 +64,16 @@
     return [...c].sort((a, b) => b[1] - a[1]).slice(0, n);
   };
 
+  // 换个视角：与此人同历大事、自己也在池里（抽签池或试点池）的人，[{p, shared, events}]，同历多的在前
+  L.byLife = life => { const all = [...AT.lives.people, ...(AT.lives.pilot || [])]; const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
+  L.related = (p, n = 6) => {
+    const evs = L.events(p), all = [...AT.lives.people, ...(AT.lives.pilot || [])];
+    return L.costars(p, evs, 40).map(([w, k]) => {
+      const r = all.find(r => r[0] === w && r[4].some(b => p.books.includes(b)));
+      return r && { p: P(r), shared: k, events: evs.filter(e => e.who.includes(w)).map(e => e.t) };
+    }).filter(Boolean).slice(0, n);
+  };
+
   // 原文引文 **…** / **书|…** 改成引号
   L.plain = s => String(s || "").replace(/\*\*([^*|]*\|)?([^*]*)\*\*/g, "“$2”");
 })(globalThis.AT = globalThis.AT || {});

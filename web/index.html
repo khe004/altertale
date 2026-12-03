@@ -221,6 +221,10 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 .reveal p { color: var(--muted); font-size: 0.92rem; }
 .writing { font-family: var(--font-ui); font-size: 0.88rem; color: var(--muted); display: flex; align-items: center; gap: 0.75rem; margin: 0 0 1rem; }
 .writing .ui-btn { flex: none; white-space: nowrap; }
+.related ul { list-style: none; padding: 0; margin: 0.6rem 0 0; display: grid; gap: 0.6rem; }
+.related li { border: 1px solid var(--line); border-radius: 4px; padding: 0.55rem 0.7rem; display: grid; gap: 0.25rem; background: var(--panel); }
+.related li .ui-btn { justify-self: start; margin-top: 0.2rem; }
+.related { margin: 1.2rem 0; }
 .dots::after { content: "……"; display: inline-block; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 .notice { font-family: var(--font-ui); font-size: 0.85rem; border: 1px solid var(--seal); color: var(--seal); border-radius: 4px; padding: 0.6rem 0.8rem; margin: 1rem 0; display: grid; gap: 0.5rem; }
@@ -1278,11 +1282,29 @@ function renderEnding(st) {
     <div class="reveals">${game.chapters.map((c, i) => (c.state.foreshadow || []).map(f => `<div class="reveal"><span class="where">第${cn(i + 1)}回</span><q>${esc(f.line)}</q><p>${esc(f.truth)}</p></div>`).join("")).join("")}</div>
     <h4>历回暗线</h4><ol>${hiddenAll.map(h => `<li>${esc(h)}</li>`).join("")}</ol>
   </div>
+  ${renderRelated()}
   ${renderLineEnd(e, nx)}
   ${nx && game.gap ? renderGap() : ""}
   ${nx ? `<div class="next-era"><p>${esc(era().name)}告一段落，你没有输。${E.canonTransition(game) ? `你一路照原著走完，接下来的${esc(nx.gap)}照原著进行（${esc((nx.branch.canonYears || []).slice(0, 4).map(y => y.what.replace(/（第.*?回）$/, "").split(/[，；]/)[0]).join("、"))}……），<b>${esc(nx.label)}</b>从原著的开局接着走原著轨。` : `接下来的${esc(nx.gap)}由推演快进，再按这一局的结果开启<b>${esc(nx.label)}</b>。${E.gapPoint(game) && !game.gap ? `其间会停一次，请你决断：<b>${esc(E.gapPoint(game).name)}</b>。` : ""}`}</p>${lastError && lastError.transition ? `<p class="rp-m">${esc(errorCopy(lastError))}</p>` : ""}</div>` : (e.type === "败局" ? `<p class="rp-m">比原著更差，这一局到此为止。</p>` : "")}
   <div class="own"><div class="row"><button class="ui-btn" id="reportBtn" type="button">查看战报</button>${nx && !E.gapPending(game) ? `<button class="primary" id="nextBtn" type="button" ${llm ? "" : "disabled"}>${E.gapPoint(game) && !game.gap ? "推演到其间决断" : `进入${esc(nx.label)}`}</button>` : ""}<button class="${nx ? "ui-btn" : "primary"}" id="againBtn" type="button">另开一局</button></div></div>`;
 }
+
+// 随机一生终局：推荐同历大事的人，换个视角把同一段故事再走一遍
+function renderRelated() {
+  const ev = era();
+  if (!ev.life || !AT.life) return "";
+  const need = ev.life.books.filter(id => !AT.lifeBooks[id]);
+  if (need.length) { lifeGeoLoad(need); return ""; }
+  if (!AT.lives.pilot && !lifePilotWait) lifePilotWait = lifeScript("pilot").then(() => game && render(), () => {});
+  const p = AT.life.byLife(ev.life); if (!p) return "";
+  const rel = AT.life.related(p);
+  if (!rel.length) return "";
+  return `<section class="related"><h4>换个视角</h4><p class="rp-m">这些人与${esc(p.name)}同历大事，也可以抽来扮演，把同一段故事从另一边再走一遍。</p>
+    <ul>${rel.map((r, i) => `<li><div><b>${esc(r.p.name)}</b><span class="rp-m">　${esc(r.p.role)} · ${esc(r.p.life || "生卒不详")} · 亲历 ${r.p.n} 件${r.p.n < AT.life.THIN ? "（史料稀少，试点）" : ""}</span></div>
+      <div class="rp-m">同历：${esc(r.events.slice(0, 3).join("、"))}${r.events.length > 3 ? ` 等 ${r.events.length} 件` : ""}</div>
+      <button class="ui-btn" type="button" data-relate="${i}">以此人开局</button></li>`).join("")}</ul></section>`;
+}
+let lifePilotWait = null;
 
 // 原著对照：每条原著事件与背景大事最后怎样了
 function renderCanonTable() {
@@ -1468,8 +1490,13 @@ async function startLife() {
   }
 }
 // 上次编纂到一半页面被收掉了：把那个人重新摆出来
+let lifeNext = null;   // 终局「换个视角」选中的人：回到开局页后摆出来
 async function lifeResume() {
   if (lifePick.compiling) return;
+  if (lifeNext) {
+    const { p, from } = lifeNext; lifeNext = null;
+    return lifeShow(p, `从${from}那一局换个视角：这一回你是${p.name}。`);
+  }
   let d = null;
   try { d = JSON.parse(localStorage.getItem(LIFE_PENDING) || "null"); localStorage.removeItem(LIFE_PENDING); } catch (e) {}
   if (!d || lifePick.who || Date.now() - d.at > 864e5) return;
@@ -1477,15 +1504,20 @@ async function lifeResume() {
   const r = [...AT.lives.people, ...(AT.lives.pilot || [])].find(r => r[0] === d.name && r[4].join() === d.books.join());
   if (!r) return;
   const p = AT.life.person(r);
+  return lifeShow(p, `上次给${p.name}编纂到一半被打断了（多半是锁屏或切到别的应用，页面被系统收掉）。再点「以此人开局」重来即可。`);
+}
+// 在开局页「随机一生」里摆出某人（载入其分卷后显示命签），note 写在命签上方
+async function lifeShow(p, note) {
   Object.assign(lifePick, { who: p, loading: true, error: "" });
+  const t = $("[data-home=\"life\"]"); if (t) t.click();
   try { await Promise.all(p.books.map(lifeLoad)); } catch (e) { return; }
   if (lifePick.who !== p) return;
   lifePick.loading = false; lifePick.error = "";
   const card = $("#lifeCard"); if (!card) return;
-  card.innerHTML = `<p class="rp-m">上次给${esc(p.name)}编纂到一半被打断了（多半是锁屏或切到别的应用，页面被系统收掉）。再点「以此人开局」重来即可。</p>` + renderLifeCard();
+  card.innerHTML = `<p class="rp-m">${esc(note)}</p>` + renderLifeCard();
   bindLifeCard();
-  const t = $("[data-home=\"life\"]"); if (t) t.click();
   const b = $("#lifeRoll"); if (b) b.textContent = "重抽一人";
+  window.scrollTo(0, (card.getBoundingClientRect().top + window.scrollY) - 80);
 }
 function bindLifeCard() {
   const b = $("#lifeStart"); if (b) b.onclick = startLife;
@@ -2025,6 +2057,12 @@ function bindStory() {
   if (rb) rb.onclick = () => { showReport = true; render(); window.scrollTo(0, 0); };
   const again = $("#againBtn");
   if (again) again.onclick = restart;
+  document.querySelectorAll("[data-relate]").forEach(b => b.onclick = () => {
+    const ev = era(), p = AT.life.byLife(ev.life), r = p && AT.life.related(p)[+b.dataset.relate];
+    if (!r) return;
+    lifeNext = { p: r.p, from: p.name };
+    restart();
+  });
   const kb = $("#keyBtn");
   if (kb) kb.onclick = () => { game = null; render(); window.scrollTo(0, 0); };
   const rt = $("#retransBtn");
