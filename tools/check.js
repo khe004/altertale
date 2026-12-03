@@ -50,7 +50,7 @@ for (const [id, ev] of Object.entries(AT.eras)) {
 
 // 收集要重放的对局：样本、测试输出（含连打的前几个时代）、命令行指定的存档
 const files = [
-  ...fs.readdirSync(path.join(__dirname, "fixtures")).map(f => path.join(__dirname, "fixtures", f)),
+  ...fs.readdirSync(path.join(__dirname, "fixtures")).filter(f => f.endsWith(".json")).map(f => path.join(__dirname, "fixtures", f)),
   ...(fs.existsSync(path.join(ROOT, "playtest-out")) ? fs.readdirSync(path.join(ROOT, "playtest-out")).filter(f => /^(ruchuan|hanzhong|jingzhou).*\.json$/.test(f)).map(f => path.join(ROOT, "playtest-out", f)) : []),
   ...process.argv.slice(2)
 ].filter(f => f.endsWith(".json"));
@@ -115,7 +115,7 @@ for (const file of files) {
 }
 
 console.log("\n== 时代衔接 ==");
-for (const f of fs.readdirSync(path.join(__dirname, "fixtures"))) {
+for (const f of fs.readdirSync(path.join(__dirname, "fixtures")).filter(f => f.endsWith(".json"))) {
   const g = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", f), "utf8")).game;
   const want = /canon-end/.test(f), got = !!E.canonTransition(g);
   if (!E.nextEra(g)) { const b = E.nextBranch(g); console.log(`  ${f}：${b ? (b.final ? `终局「${b.label}」` : `下一段「${b.label}」尚未写成`) : "没有下一时代"}`); continue; }
@@ -157,6 +157,20 @@ console.log("\n== 随机一生（华夏舆图） ==");
   }
   for (const [id, B] of Object.entries(AT.lifeBooks)) for (const e of B.events) for (const w of e[9]) if (!e[10].includes(w) && !B.people[w]) fail(`${id}：事件「${e[3]}」的人物 ${w} 不在本卷人物表`);
   console.log(`  抽签池 ${n} 人，分卷 ${Object.keys(AT.lifeBooks).length} 个`);
+  // 编纂样本：用存下的真实编纂结果重新拼时代，跑一遍提示词生成与配置检查
+  for (const f of fs.readdirSync(path.join(ROOT, "tools", "fixtures", "lives")).filter(f => /^life-.*-compile\.json$/.test(f))) {
+    const d = JSON.parse(fs.readFileSync(path.join(ROOT, "tools", "fixtures", "lives", f), "utf8"));
+    const p = L.find(d.name), M = L.material(p), { era, notes } = L.buildEra(M, d.compiled);
+    L.register(era);
+    const nodes = E.routeNodes(era), ids = new Set(era.canonEvents.map(c => c.id)), st = era.starts.life;
+    for (const q of Object.keys(era.places)) if (!nodes.includes(q)) fail(`${f}：地名 ${q} 不在驿程表里`);
+    for (const b of st.canonPath) for (const x of b.fulfills) if (!ids.has(x)) fail(`${f}：节拍里的事件 ${x} 不在事件池`);
+    if (!st.state.choices[0].canon || st.state.choices[0].label !== st.canonPath[0].label) fail(`${f}：开局 ★ 选项与第一拍不一致`);
+    if (E.parseDate(st.state.date, E.yearOf(st.state.date)) == null) fail(`${f}：开局日期读不出 ${st.state.date}`);
+    const g = E.newGame(era.id, "life");
+    E.buildSimPrompt(g, st.state.choices[0].label, []); E.buildOrderCheckPrompt(g, "试");
+    console.log(`  ${f}：${era.canonEvents.length} 件史实、${st.canonPath.length} 个节点、${nodes.length} 处地点${notes.length ? "；修补：" + notes.join("、") : ""}`);
+  }
 }
 
 console.log(errors ? `\n${errors} 处错误` : "\n全部通过");

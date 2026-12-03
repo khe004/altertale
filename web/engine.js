@@ -45,11 +45,14 @@
   // 建兴元年 = 章武三年 = 建安二十八年（刘禅即位改元）
   const ERA_BASE = { "建安": 0, "延康": 24, "黄初": 24, "章武": 25, "建兴": 27 };
   const YEAR_RE = /(建安|延康|黄初|章武|建兴)([元一二三四五六七八九十]+)年/;
-  const yearIn = str => { const m = YEAR_RE.exec(str || ""); return m ? ERA_BASE[m[1]] + cnNum(m[2]) : null; };
+  // 公历纪年（随机一生用）：写作"公元736年""前206年"，折成同一套日数（建安元年 = 公元196年）；前 N 年按 -N 计，不另补 0 年
+  const CE_RE = /(公元|前)\s*(\d{1,4})\s*年/;
+  const ceIn = str => { const m = CE_RE.exec(str || ""); return m ? (m[1] === "前" ? -Number(m[2]) : Number(m[2])) - 195 : null; };
+  const yearIn = str => { const m = YEAR_RE.exec(str || ""); return m ? ERA_BASE[m[1]] + cnNum(m[2]) : ceIn(str); };
   const SEASON = { "春": 0, "夏": 3, "秋": 6, "冬": 9 };
   const parseDate = E.parseDate = function (str, year) {
     const y = yearIn(str) || year;
-    const rest = String(str || "").replace(YEAR_RE, "");
+    const rest = String(str || "").replace(YEAR_RE, "").replace(CE_RE, "");
     const m = /闰?(正|冬|腊|[一二三四五六七八九十]+)月\s*(上旬|中旬|下旬|初|中|末|底)?/.exec(rest);
     if (m) {
       const mo = cnNum(m[1]);
@@ -65,6 +68,7 @@
   // reign 为"章武"时（刘备已称帝），建安二十六年以后写成章武纪年
   const fmtDate = E.fmtDate = function (n, reign) {
     const y = 24 + Math.floor(n / 360), r = n - (y - 24) * 360, mo = Math.floor(r / 30) + 1, d = r - (mo - 1) * 30;
+    if (reign === "公元") { const ad = 195 + y; return `${ad < 0 ? `前${-ad}` : `公元${ad}`}年${mo === 1 ? "正" : cnBig(mo)}月${d <= 10 ? "上旬" : d <= 20 ? "中旬" : "下旬"}`; }
     const yr = reign === "建兴" && y > 27 ? `建兴${y === 28 ? "元" : cnBig(y - 27)}` : (reign === "章武" || reign === "建兴") && y > 25 ? `章武${y === 26 ? "元" : cnBig(y - 25)}` : `建安${cnBig(y)}`;
     return `${yr}年${mo === 1 ? "正" : cnBig(mo)}月${d <= 10 ? "上旬" : d <= 20 ? "中旬" : "下旬"}`;
   };
@@ -84,6 +88,9 @@
   const era = E.era = g => AT.eras[(g && g.era) || "jingzhou"];
   // 题材包：战争（默认，玩家坐镇后方下令）或人物剧本（kind: "persona"，玩家就是主角本人，亲自在场行动）
   const isPersona = E.isPersona = g => era(g).kind === "persona";
+  // 底本：默认《三国演义》；随机一生的时代 basis: "history"，以华夏舆图所据史书为准
+  const isHist = ev => !!ev && ev.basis === "history";
+  const canonWord = ev => isHist(ev) ? "史书" : "演义";
   // 玩家每回的决断叫什么：战争是"汉中王之令"，人物剧本是"关羽所为"
   E.orderLabel = (g, i) => isPersona(g) ? `${era(g).player}所为` : `${E.playerTitle(g, i)}之令`;
   E.defaultPolicy = ev => ({ text: "", powers: Object.fromEntries((ev || AT.eras.jingzhou).delegates.map(d => [d, "便宜行事"])) });
@@ -225,9 +232,9 @@ ${ev.routes.map(([a, b, f, r, note]) => `- ${a}→${b}：${f.join(" / ")} 日；
   }
 
   const castText = (g, ad, extra) => {
-    const ev = era(g), on = relevantCast(g, extra), off = ev.cast.filter(n => !on.includes(n));
-    return `人物卡（${ad}年时的官爵与称谓；人物言行、才智与武艺一律按《三国演义》，不按史书；称谓必须合乎当年，不得用后来的封号、官职与谥号）：
-${on.map(n => cardText(n, ad, g)).join("\n")}${off.length ? `\n其他可能登场的人物（按演义设定，用到时照其人物卡的身份行事）：${off.map(n => `${n}（${titleAt(n, ad, g).title}）`).join("、")}` : ""}`;
+    const ev = era(g), on = relevantCast(g, extra), off = ev.cast.filter(n => !on.includes(n)), H = isHist(ev);
+    return `人物卡（${ad}年时的官爵与称谓；人物言行、才智与武艺一律按${H ? "史书所载与人物卡，不得拔高或贬低" : "《三国演义》，不按史书"}；称谓必须合乎当年，不得用后来的封号、官职与谥号）：
+${on.map(n => cardText(n, ad, g)).join("\n")}${off.length ? `\n其他可能登场的人物（按${H ? "史书" : "演义设定"}，用到时照其人物卡的身份行事）：${off.map(n => `${n}（${titleAt(n, ad, g).title}）`).join("、")}` : ""}`;
   };
 
   function titleTable(ev, ad, only, g) {
@@ -257,25 +264,29 @@ ${ev.cast.filter(n => cardIn(n, ev) && cardIn(n, ev).floor).map(n => `- ${n}：$
   // after：前置事件；前置尚未发生时，此事还远，只列名字，不要求核对
   const isDone = x => x && CANON_FINAL.includes(x.status);
   const happened = x => x && (x.status === "已发生" || x.status === "变形发生");
-  const isNear = (c, cs) => (c.after || []).every(id => happened(cs[id]));
+  // 随机一生的史实事件带公元年月（c.year），只取当前之后约两年内的，免得一生几十件事一齐待核
+  const isNear = (c, cs, g) => (c.after || []).every(id => happened(cs[id])) && (!g || c.year == null || bgDay(c) <= nowDay(g) + 720);
+  const nowDay = g => { const st = g.chapters[g.chapters.length - 1].state; return parseDate(st.date, yearOf(st.date)) ?? 0; };
   const openCanon = g => {
     const cs = g.chapters[g.chapters.length - 1].state.canon || {};
-    return era(g).canonEvents.filter(c => !isDone(cs[c.id]) && isNear(c, cs));
+    return era(g).canonEvents.filter(c => !isDone(cs[c.id]) && isNear(c, cs, g));
   };
+  // 背景大事：三国线用 AT.background；随机一生用时代自带的 background（同卷里不涉及此人的大事）
+  const bgList = g => isHist(era(g)) ? era(g).background || [] : AT.background || [];
   // 背景大事只取原著时间在开局之后、当前之后约四个月内、尚未了结的；开局以前的视为已经发生
   const bgDay = b => (b.year - 219) * 360 + (b.month - 1) * 30 + 15;
   const openBackground = g => {
     const st = g.chapters[g.chapters.length - 1].state, cs = st.canon || {};
     const now = parseDate(st.date, yearOf(st.date)) ?? 0;
     const o = g.chapters[0].state.date, from = parseDate(o, yearOf(o)) ?? 0;
-    return (AT.background || []).filter(b => !isDone(cs[b.id]) && bgDay(b) >= from && bgDay(b) <= now + 120);
+    return bgList(g).filter(b => !isDone(cs[b.id]) && bgDay(b) >= from && bgDay(b) <= now + 120);
   };
 
   function canonText(g) {
     const ev = era(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
     const done = ev.canonEvents.filter(c => isDone(cs[c.id]));
     const open = openCanon(g);
-    const far = ev.canonEvents.filter(c => !isDone(cs[c.id]) && !isNear(c, cs));
+    const far = ev.canonEvents.filter(c => !isDone(cs[c.id]) && !isNear(c, cs, g));
     return `原著事件池：这是${ev.player}照原著行事时的默认走向，不是必经之路。逐条核对前提：前提仍在，倾向于照原著或变形发生；前提不成立，就不得照搬，至多以弱化的形式发生。${ev.player}的选择绕开了某事（没有走那条路、那个人已不在那里、那座城已经不必打），此事就写"失效"，依赖它的后续也随之改写；不得为了让原著事件发生而设阻、拖延，把局势拉回原路。"若绕开"是此事不发生时的可能走向，供参考。
 ${done.length ? `已了结（不再核对）：${done.map(c => `${c.name}（${cs[c.id].status}）`).join("、")}。\n` : ""}待核对：
 ${open.map(c => `- [${c.id}] ${c.name}（${c.ref}）。前提：${c.pre}。原著结果：${c.result}。${c.bypass ? `若绕开：${c.bypass}。` : ""}当前：${cs[c.id] ? cs[c.id].status + (cs[c.id].note ? "，" + cs[c.id].note : "") : "未到时"}`).join("\n") || "（无）"}${far.length ? `\n尚远（前置之事未发生，本回不必核对）：${far.map(c => c.name).join("、")}` : ""}`;
@@ -285,7 +296,7 @@ ${open.map(c => `- [${c.id}] ${c.name}（${c.ref}）。前提：${c.pre}。原�
     const cs = g.chapters[g.chapters.length - 1].state.canon || {};
     const items = openBackground(g);
     if (!items.length) return "";
-    return `背景大事（主要不由刘备决定，多数情况下会发生；各有前提，可以提前、推迟或失效）：
+    return `背景大事（主要不由${isHist(era(g)) ? era(g).player : "刘备"}决定，多数情况下会发生；各有前提，可以提前、推迟或失效）：
 ${items.map(b => `- [${b.id}] ${b.name}（原著${b.when}，${b.ref}）。前提：${b.pre}。结果：${b.result}。当前：${cs[b.id] ? cs[b.id].status : "未到时"}`).join("\n")}`;
   }
 
@@ -295,7 +306,7 @@ ${items.map(b => `- [${b.id}] ${b.name}（原著${b.when}，${b.ref}）。前提
     const b = railBeat(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
     return [...new Set([...openCanon(g).map(c => c.id), ...((b && b.fulfills) || []).filter(id => !isDone(cs[id])), ...openBackground(g).map(x => x.id)])];
   };
-  const allCanonIds = g => [...era(g).canonEvents.map(c => c.id), ...(AT.background || []).map(b => b.id)];
+  const allCanonIds = g => [...era(g).canonEvents.map(c => c.id), ...bgList(g).map(b => b.id)];
 
   function mergeCanon(prev, list, ids, chapter) {
     const out = JSON.parse(JSON.stringify(prev || {}));
@@ -311,7 +322,7 @@ ${items.map(b => `- [${b.id}] ${b.name}（原著${b.when}，${b.ref}）。前提
   // 战报用：每条原著事件与背景大事的最终状态
   E.canonSummary = function (g) {
     const ev = era(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
-    const rows = [...ev.canonEvents.map(c => ({ ...c, kind: "原著" })), ...(AT.background || []).filter(b => cs[b.id]).map(b => ({ ...b, kind: "背景" }))];
+    const rows = [...ev.canonEvents.map(c => ({ ...c, kind: "原著" })), ...bgList(g).filter(b => cs[b.id]).map(b => ({ ...b, kind: "背景" }))];
     return rows.map(c => ({ id: c.id, name: c.name, ref: c.ref, kind: c.kind, ...(cs[c.id] || { status: "未到时", note: "" }) }));
   };
 
@@ -413,24 +424,25 @@ handoff 写终局时交给下一段世界线的情形，每项只能取所列之
 
   function personaRules(g) {
     const ev = era(g), seat = seatOf(g), P = ev.player;
-    return `你是《天命未定：${ev.name}》的世界推演者。这是以《三国演义》${ev.ref}为基线的反事实推演。玩家扮演${P}本人，此刻身在${seat}。每回玩家替${P}做一件事：去哪里、对谁说什么、做什么，也可以暂不动作。你只负责推演事实，不写小说；另有说书人会把你定下的事写成文字。全部用中文书写，不得夹杂英文字母或任何外文。
+    const H = isHist(ev);
+    return `你是《天命未定：${ev.name}》的世界推演者。这是以${H ? "史书所载" : "《三国演义》"}${ev.ref}为基线的反事实推演。玩家扮演${P}本人，此刻身在${seat}。每回玩家替${P}做一件事：去哪里、对谁说什么、做什么，也可以暂不动作。你只负责推演事实，不写小说；另有说书人会把你定下的事写成文字。全部用中文书写，不得夹杂英文字母或任何外文。
 
 推演原则：
-0. 以《三国演义》（毛宗岗本）为准：人物性格、事件、地理与年代以演义为基线；演义没写到的，才用史书补充；两者冲突时以演义为准。人物按人物卡行事。
+${H ? `0. 以史书为准：人物性格、事件、地理、制度与年代以华夏舆图所据史书（下面的原著事件池与人物卡）为基线；史书没写到的，按当时的制度、风俗与常理补出，不得凭空添加史书以外的奇遇、异人与神怪。下文所说的"原著""原著事件"，都指史书记载的史实。人物按人物卡行事。` : `0. 以《三国演义》（毛宗岗本）为准：人物性格、事件、地理与年代以演义为基线；演义没写到的，才用史书补充；两者冲突时以演义为准。人物按人物卡行事。`}
 1. 玩家就是${P}本人，不是坐镇后方的主公：${P}只能在自己所在之处说话、行事；不在场的事管不到，只能遣人、写信，按驿程在路上耽搁。别人不听${P}的"命令"：他们的去留、心意由自己按人物卡决定，只受${P}的言行、情义、威望与利害打动。${P}能做成什么，看他此刻的处境：身边有谁（retinue）、带着什么（goods）、伤势如何（self）、知道什么（facts）。玩家写的行动越出${P}的本事、所在或手中之物时，做不到的部分落空，写进事件。越出${P}的为人底线时（见"各方立场底线"），照做，但旁人按其所见反应，义名与人情随之变化，不得替玩家把行动改回去。
 2. 知情，这是本局最要紧的规则。每个人只能依据自己知道的事说话、行事，${P}也一样。事实记在知情账（facts）里：每条写清真相（what）、发生在哪里（where）、何时（date），以及谁知道、怎么知道的（knownBy：亲历、目击、某人面告、书信、传闻）。消息要靠人走、靠信送，不能快于驿程：某地发生的事，要等有人从那里来、或书信送到，旁人才会知道；${P}不在场的事件 known 写 false，传到了，才在那一回写一条 known 为 true 的"得知"事件，并在 facts 里给${P}添上 knownBy。传闻可以走样、可以是假的：knownBy 的值写成 {"how":"传闻","as":"他以为的样子"}。各方的谋划（plans 的 knows）、守关将领与追兵的行动，也只能依据他们所知（有没有接到某人的文书、前一处的消息到了没有）。
 3. 人物按自己的目标、性情和此刻所知行事，不迎合玩家，也不得违背立场底线。原著事件有"惯性"，两头都要守：${P}照原著行事、前提也都在时，原著事件照原著发生，过程和结果大体如原著，不得另加阻碍；前提已被改变，就不得强行发生，也不得为了拉回原路而设阻。每回在 canon 中逐条报告原著事件池的状态。
 4. 各方各有打算：每回先替各方（${ev.rivals}）谋划（写入 plans），再写事件。
 5. 前后一致：先核对事件记录与当前局势再推演。人物不能瞬移，死者不能再出场；随行的人与车仗跟着${P}走，被劫、走失、留下、加入都要写成事件，并更新 retinue。物品只在写明得失时增减（goods）。伤要养：带伤时战力打折扣，写进 self 的 wounds，痊愈也要写明。人情与誓约（bonds、vows）的变化要有来由，写进事件。
-6. 公正而不刁难：合乎情理、切中要害的做法应当见效；坏结果来自人物性格、信息不明与对手谋略，不是无端厄运。按演义笔法，${P}这样的第一档名将，单挑寻常守将几合即胜；众寡悬殊、中伏、火攻、带伤、护着车仗不能脱身时，也会吃亏，原因要写在事件里。
-7. 每回推演到下一个"决断时刻"为止，限在${ev.turnSpan[0]}日至${ev.turnSpan[1]}日之间。决断时刻只有这几种：得到要紧的新消息；有人拦路、相求、相劝；恩义两难；身陷险境或计谋败露；上回所为已有分晓、局面已非当初可料。赶路、宴饮、日常起居都不是决断时刻，写进事件后继续推进。写出其间三至八个事件，按时间先后，每个写清谁、在哪、做什么、为什么（依其所知的动机）、结果，以及${P}在本回末是否已得知（known）。
+6. 公正而不刁难：合乎情理、切中要害的做法应当见效；坏结果来自人物性格、信息不明与对手谋略，不是无端厄运。${H ? `${P}的武艺、才智与声望按史书所载，不得拔高；众寡悬殊、中伏、带病、失势时也会吃亏，原因要写在事件里。` : `按演义笔法，${P}这样的第一档名将，单挑寻常守将几合即胜；众寡悬殊、中伏、火攻、带伤、护着车仗不能脱身时，也会吃亏，原因要写在事件里。`}
+7. 每回推演到下一个"决断时刻"为止，${ev.turnRule || `限在${ev.turnSpan[0]}日至${ev.turnSpan[1]}日之间`}。决断时刻只有这几种：得到要紧的新消息；有人拦路、相求、相劝；恩义两难；身陷险境或计谋败露；上回所为已有分晓、局面已非当初可料。赶路、宴饮、日常起居都不是决断时刻，写进事件后继续推进。写出其间三至八个事件，按时间先后，每个写清谁、在哪、做什么、为什么（依其所知的动机）、结果，以及${P}在本回末是否已得知（known）。
 8. 为说书人定下一至三条伏笔（foreshadow）：line 是可以写进正文的一个具体细节或反常之处，不点破；truth 是它暗示的真相。
 9. 回数不设目标，最多${cnBig(ev.maxTurns)}回。原著的时间表只是参照：${P}走得快，局势就快，不得为了凑回数而拖延。一旦出现决定性结局（${ev.decisive}），本回即为终章。原著的结局是：${ev.baseline}（约在${ev.endBy}）。败局线：${ev.lossLine}；一旦触及败局线，本回即为终章，ending.type 写"败局"；其余终章写"成局"。终章都要按格式评分，原著结局为 60 分及格。
 
 身边人的话与选项：
 10. 先写 assessment：${P}此刻的处境——身在何处、身边有谁、带着什么、知道什么、前面是什么。
 11. counsel：此刻与${P}同在一处的人说的话，零至三条（随行的人、来使、旁人），各用其口吻，只依据他们自己所知；how 写"面陈"。远方来信写成"书信"，并写明何时何地所发，信在路上耽搁，所言只依据发信时所知。没有人在身边就写 []，不要硬凑。
-12. choices：三个方向不同、各有代价的做法，plan 写具体怎么做（去哪、对谁说什么、带上谁、留下什么、走哪条路），像${P}心里拿定的主意；至少一项是明眼人此刻会认真考虑、确有成算的。by 写出这个主意的人（必须就是他在 counsel 里说的），是${P}自己的念头就写空字符串。选项一律合乎${P}的为人底线，只依据${P}此刻所知；uses 列出它依据的 facts 的 id（必须是${P}已经知道的）。若演义中${P}此时确有对应的做法，在该选项加 "canon": true。`;
+12. choices：三个方向不同、各有代价的做法，plan 写具体怎么做（去哪、对谁说什么、带上谁、留下什么、走哪条路），像${P}心里拿定的主意；至少一项是明眼人此刻会认真考虑、确有成算的。by 写出这个主意的人（必须就是他在 counsel 里说的），是${P}自己的念头就写空字符串。选项一律合乎${P}的为人底线，只依据${P}此刻所知；uses 列出它依据的 facts 的 id（必须是${P}已经知道的）。若${canonWord(ev)}中${P}此时确有对应的做法，在该选项加 "canon": true。`;
   }
 
   function personaFormat(g, full) {
@@ -440,7 +452,7 @@ handoff 写终局时交给下一段世界线的情形，每项只能取所列之
     const tiers = tiersOf(ev);
     return `只输出一个 JSON 对象，不要任何其他文字，不加代码块标记。字段如下：
 {
-  "date": "本回末的时间，写明年、月、旬，如 建安五年五月中旬（不要只写季节）",
+  "date": "本回末的时间，写明年、月、旬，如 ${ev.dateExample || "建安五年五月中旬"}（不要只写季节）",
   "plans": [{"side":"某方或某人","goal":"目标，十五字以内","plan":"当前打算，三十字以内","status":"筹备|待发|已发动|改图|搁置","knows":"他们此刻所知的${P}动向，可含误判，二十字以内"}],
   "events": [{"date":"五月中旬","who":"人物","where":"地点","what":"做了什么，四十字以内","why":"动机，十五字以内","result":"结果，二十字以内","known":true}],
   "canon": [{"id":"${ids[0] || "无"}","status":"已发生|变形发生|失效|未到时","note":"变形或失效的原因，三十字以内"}],
@@ -462,7 +474,7 @@ handoff 写终局时交给下一段世界线的情形，每项只能取所列之
   "choices": [{"label":"做法，二十字以内","plan":"具体怎么做，六十字以内","detail":"利弊取舍，四十字以内","by":"出这个主意的人，没有写空字符串","uses":["依据的 facts 的 id"],"routes":["谁>出发地>目的地>${tiers.join("|")}"]}],
   "ending": null
 }
-说明：整个 JSON 控制在三千五百字以内。plans 写曹操一方与其他相关各方，各一条。canon 逐条报告"待核对"的原著事件，id 只能取：${ids.join("、") || "（无，写 []）"}。places 只写本回归属有变化的地方（没有变化写 {}），值只能是${fk}之一（${Object.entries(ev.factionNames || {}).map(([k, v]) => `${k}=${v}`).join("，")}；争=正在交战或归属未定）。
+说明：整个 JSON 控制在三千五百字以内。plans 写${ev.plansHint || "曹操一方与其他相关各方"}，各一条。canon 逐条报告"待核对"的原著事件，id 只能取：${ids.join("、") || "（无，写 []）"}。places 只写本回归属有变化的地方（没有变化写 {}），值只能是${fk}之一（${Object.entries(ev.factionNames || {}).map(([k, v]) => `${k}=${v}`).join("，")}；争=正在交战或归属未定）。
 figures 列八至十二名关键人物，where 写${P}所知的下落（不知道就写"下落不明"），note 只写${P}看得到的现状；人物真实的去向与暗中的图谋写进 hidden 与 plans，不写在 figures。已死者 where 写"已故"。地点以地图上的地名开头，细处写在后面（如"许都（相府）"）。
 self、retinue、goods、bonds、vows 每回照现状整张写出（没有变化也照抄上回），name 尽量沿用上回。
 facts 只写本回新出现的事，以及本回有人新知道了的旧事（照旧写 id，knownBy 只写新知道的人）；没有就写 []。${P}亲历、目击的写"亲历""目击"；别人告诉的写"某某面告"；书信写"某某书信"。所知与真相不同时，knownBy 的值写成 {"how":"传闻","as":"他以为的样子"}。
@@ -473,18 +485,19 @@ choices 正好三项。每项的 routes 把 plan 拆成要走的路和要送的�
   }
 
   function narrateRules(g, ad, material) {
-    const ev = era(g);
+    const ev = era(g), H = isHist(ev);
     return `你是《天命未定：${ev.name}》的说书人。推演者已经定下本回发生的事，你把它写成一回章回小说。
 
-1. 文风仿毛宗岗本《三国演义》：半文半白，章回体，回目为对仗的两句。正文要有场面、人物对白与细节，节奏紧凑，约七百到一千字。本回若跨越数月、有几件大事，决定胜负的那一仗与人物命运的转折（如大战、擒杀、降服）要正面写出场面、篇幅给足，次要的事可以略写；不得从大战之后写起，以"却说……之后"把本回的主战一笔带过。可以在结尾用"正是：……"两句诗收束，或以"未知……且看下文分解"作结。回目中的人物用姓名、字、尊称或当时的职务（如"关云长""关公""吕子明""孔明""汉中王""吕都督"，职务须合乎当年），不得截取单字（如"云""蒙""亮"）。结尾诗句与回目不得重复前几回已用过的字句。全部用中文，不得夹杂英文字母或任何外文，不得出现现代词汇或"玩家""系统""选项"等字样。
+1. 文风仿${H ? "历史演义（如蔡东藩《历朝通俗演义》）" : "毛宗岗本《三国演义》"}：半文半白，章回体，回目为对仗的两句。正文要有场面、人物对白与细节，节奏紧凑，约七百到一千字。本回若跨越数月、有几件大事，决定胜负的那一仗与人物命运的转折（如大战、擒杀、降服）要正面写出场面、篇幅给足，次要的事可以略写；不得从大战之后写起，以"却说……之后"把本回的主战一笔带过。可以在结尾用"正是：……"两句诗收束，或以"未知……且看下文分解"作结。回目中的人物用姓名、字、尊称或当时的职务（如"关云长""关公""吕子明""孔明""汉中王""吕都督"，职务须合乎当年），不得截取单字（如"云""蒙""亮"）。结尾诗句与回目不得重复前几回已用过的字句。全部用中文，不得夹杂英文字母或任何外文，不得出现现代词汇或"玩家""系统""选项"等字样。
 2. 只写已定之事：不得增加改变局势的新事件，不得改动任何事件的结果、时间、地点和人物去向；可以补充场面、对白、心理与细节。
 ${isPersona(g) ? `3. 本作跟着${ev.player}走：正文以${ev.player}的所见所闻为主。known 为 false 的事件${ev.player}并不知道，可以"却说……"切去写一个侧影，但不点破其谋，也不得写成${ev.player}已经知道。
 4. 把每条伏笔的 line 化作正文中一个具体可辨的细节，不点破 truth。
 5. 结尾落到${ev.player}需要再拿主意的时刻：把身边人的话写成当场的一幕（远方来信则写拆书而读），但不替${ev.player}做决定。` : `3. known 为 false 的事件，${ev.player}一方并不知道：可以"却说……"切去写一个侧影，但不点破其谋。
 4. 把每条伏笔的 line 化作正文中一个具体可辨的细节，不点破 truth。
 5. 结尾落到${ev.player}需要再作决断的时刻：把谋士进言写成朝堂上的一幕（远方来信则写拆书而读），但不替${ev.player}做决定。`}
-6. 人物言行按演义设定。事件里有单挑的，按演义笔法写出兵器、回合与阵前气势。
-7. 称谓与官爵必须合乎${ad}年当时，遵守下面的称谓表，不得用后来的封号、官职与谥号。对白里当面称呼人，用称谓表里的称呼、表字或尊称；部下、晚辈不得直呼主公、尊长的名（如称刘备为"备"），名只用于本人自称（如"备闻……"）或敌人辱骂。关羽、张飞与刘备是结义兄弟，私下称"兄长""大哥"，朝堂上称"大王""主公"（称帝后称"陛下"）。
+${H ? `6. 人物言行按史书所载与人物卡，合乎当时的制度、礼俗与称谓；史书有原话的可以化用。
+7. 称谓与官爵必须合乎${ad < 0 ? `前${-ad}` : ad}年当时，遵守下面的称谓表，不得用后来的封号、官职与谥号。对白里当面称呼人，用称谓表里的称呼、表字或尊称；部下、晚辈不得直呼君上、尊长的名，名只用于本人自称或敌人辱骂。` : `6. 人物言行按演义设定。事件里有单挑的，按演义笔法写出兵器、回合与阵前气势。
+7. 称谓与官爵必须合乎${ad}年当时，遵守下面的称谓表，不得用后来的封号、官职与谥号。对白里当面称呼人，用称谓表里的称呼、表字或尊称；部下、晚辈不得直呼主公、尊长的名（如称刘备为"备"），名只用于本人自称（如"备闻……"）或敌人辱骂。关羽、张飞与刘备是结义兄弟，私下称"兄长""大哥"，朝堂上称"大王""主公"（称帝后称"陛下"）。`}
 8. 地理与水势照推演写，不得颠倒：长江自西向东流，自益州、峡口东下是顺流（行军快，进易退难），自江东、荆州西上是逆流；谋士进言里的利弊照原意，不得说反。
 
 称谓表（本回涉及的人物）：
@@ -538,7 +551,7 @@ ${ev.player}此刻随行：${(st.retinue || []).map(r => r.name).join("、") || 
 人物此刻所在（${ev.player}所知）：${(st.figures || []).map(f => `${f.name}在${f.where}`).join("；")}
 ${ev.player}要做的事：${decision}
 只输出一个 JSON 数组，例如 ["护车仗往某地>${seatOf(g)}>${routeNodes(ev)[0]}>${t[2]}"]${beat && !beat.wait ? `
-另外判断：演义中${ev.player}此时的做法是「${beat.label}」。这一步与它是否本质相同（去向、对谁、意图一致即算相同，措辞和细节不同无妨；多出或少了关键的一步就算不同）？在 JSON 数组之后另起一行，只写"原著：是"或"原著：否"。` : ""}`;
+另外判断：${canonWord(ev)}中${ev.player}此时的做法是「${beat.label}」。这一步与它是否本质相同（去向、对谁、意图一致即算相同，措辞和细节不同无妨；多出或少了关键的一步就算不同）？在 JSON 数组之后另起一行，只写"原著：是"或"原著：否"。` : ""}`;
     }
     return `把${ev.player}的这道命令拆成需要送出或派出的各项。全部用中文。
 地点只能从这些里选：${routeNodes(ev).join("、")}。
@@ -628,7 +641,7 @@ ${ev.player}要做的事：${decision}
     const ev = era(g), st = g.chapters[g.chapters.length - 1].state;
     if (isPersona(g)) {
       const c = cardIn(ev.player, ev) || {};
-      return `你在审核一个三国故事游戏里玩家写下的行动。玩家扮演${ev.player}本人，此刻是${st.date}，身在${seatOf(g)}。全部用中文，不得夹杂英文字母。
+      return `你在审核一个${isHist(ev) ? "历史人物" : "三国"}故事游戏里玩家写下的行动。玩家扮演${ev.player}本人，此刻是${st.date}，身在${seatOf(g)}。全部用中文，不得夹杂英文字母。
 ${ev.player}的处境：${JSON.stringify({ self: st.self, retinue: st.retinue, goods: st.goods })}
 ${ev.player}所知：${E.knownFacts(st, ev.player).map(f => f.what).join("；") || "（无）"}
 人物此刻所在（${ev.player}所知）：${(st.figures || []).map(f => `${f.name}：${f.where}（${f.note || ""}）`).join("；")}
@@ -739,10 +752,10 @@ ${String(intent).trim()}
     const beat = railBeat(g), nb = nextBeat(g);
     const rail = beat ? `
 
-【原著节拍】${ev.player}这道命令与演义中的做法相同，本回照原著推演。演义中接下来是：
+【原著节拍】${ev.player}这道命令与${canonWord(ev)}中的做法相同，本回照原著推演。${canonWord(ev)}中接下来是：
 ${beat.story}
 要求：本回推演到${beat.to}为止，不适用推演原则第7、9条的节奏。上面写到的事件、结果、人物去留与时间都照原著；你可以补充细节、人物言行和其他各方的动静，但不得改变结果，也不得写出下一段的事。canon 里把这些报为"已发生"（细节有出入可报"变形发生"）：${beat.fulfills.join("、") || "（无）"}。
-${nb ? (nb.wait ? `演义中${ev.player}接下来没有另发命令：choices 三项都不是原著做法，都不标 canon。` : `choices 的第一项必须是演义中${ev.player}接下来的做法：label 写"${nb.label}"，detail 写此举的利弊，"canon": true；另两项方向不同，不标 canon。`) : `本回为终章，照原著给出 ending，type 写"成局"${beat.ending ? `，title 写"${beat.ending}"` : ""}，score 各项 delta 都写 0（照原著走完正好 60 分）。`}` : "";
+${nb ? (nb.wait ? `${canonWord(ev)}中${ev.player}接下来没有另发命令：choices 三项都不是原著做法，都不标 canon。` : `choices 的第一项必须是${canonWord(ev)}中${ev.player}接下来的做法：label 写"${nb.label}"，detail 写此举的利弊，"canon": true；另两项方向不同，不标 canon。`) : `本回为终章，照原著给出 ending，type 写"成局"${beat.ending ? `，title 写"${beat.ending}"` : ""}，score 各项 delta 都写 0（照原著走完正好 60 分）。`}` : "";
     const budget = beat ? "" : n < ev.maxTurns ? `\n本局最多${cnBig(ev.maxTurns)}回，这是第${cn(n)}回。回数有限，只在决断时刻停下；但不得替${ev.player}做本该由他做的大决定，也不得为了凑回数而拖延。` : "";
     const last = beat ? "" : n >= ev.maxTurns ? `\n本回为终章，给出 ending。从此刻一直推演到本时代定局（${ev.decisive}）为止，不受上面的日数限制，可以跨越数月乃至一年以上；其间不再请${ev.player}决断，前方按此刻的兵力、已下达的命令、方略与各人性格行事，不得调来未奉命的人马。事件可以多写几条，按时间先后把这段路走完。` : "";
     const now = parseDate(cur.date, yearOf(cur.date));
@@ -799,7 +812,7 @@ ${decision}
 【军令驿程】（由驿程表算定，必须遵守；本回时间段内送达的，要写出接令情形）
 ${(orders || []).map(o => orderLine(o, reign)).join("\n") || "（无在途军令）"}`}
 
-${beat ? `请推演第${cn(n)}回，照原著节拍推演到${beat.to}。` : `请推演第${cn(n)}回${n >= ev.maxTurns ? "（终章）。" : `，推演到下一个需要${ev.player}决断的时刻，`}${n >= ev.maxTurns ? "" : `在${ev.turnSpan[0]}日至${ev.turnSpan[1]}日之间${span}。`}`}${budget}${last}${rail}
+${beat ? `请推演第${cn(n)}回，照原著节拍推演到${beat.to}。` : `请推演第${cn(n)}回${n >= ev.maxTurns ? "（终章）。" : `，推演到下一个需要${ev.player}决断的时刻，`}${n >= ev.maxTurns ? "" : ev.turnRule ? "节点之间的平常岁月可以快进。" : `在${ev.turnSpan[0]}日至${ev.turnSpan[1]}日之间${span}。`}`}${budget}${last}${rail}
 
 ${simFormat(g)}`;
   };

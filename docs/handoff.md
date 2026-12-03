@@ -49,9 +49,12 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 
 - 设想：抽一个华夏舆图（khe004/huaxia_map）里的历史人物，玩家扮演此人，此人亲历的事件做史实节拍；照史走快进，关键节点拍板，偏离后自由推演。作者已定：扮演此人、关键节点拍板。设计文档：https://claude.ai/artifact/TFb4kSTqZneMw4UQSRn7Vz
 - 数据：在 huaxia_map 跑 `node build-series.mjs`，再跑 `node tools/import-huaxia.mjs [huaxia_map 目录]`，生成 `web/data/lives/index.js`（抽签池：在世亲历≥5 件、去上古、止于 1911 年，627 人）和各卷分包 `web/data/lives/<卷>.js`（开局页抽中谁才载入）。不要手改这些文件。
-- `web/life.js`（`AT.life`）：抽人、取亲历事件（按所在卷区分同名异人，去掉身后提及，交界重复去重）、同场人物。开局页「随机一生 · 试点」一节能抽人、看命签与一生事件；「以此人开局」尚未写成。
+- `web/life.js`（`AT.life`）：抽人、取亲历事件（按所在卷区分同名异人，去掉身后提及，交界重复去重）、同场人物。开局页「随机一生」标签能抽人、看命签与一生事件，「以此人开局」可用。
 - 开局页（Version 106 起）分四个标签：蜀汉篇（内分刘备·时代一至四、孔明·时代五至八、幻想开局三个小标签）、人物剧本、随机一生、存档与设置；「继续上次的故事」在标签上方。切换只改显隐，所选标签记在本机 localStorage `altertale-home-tab`。新时代按 `CANON_ORDER` 前四/后四分进刘备、孔明。
 - 发布时 `files` 要加 `life.js`、`data/lives/index.js` 和全部分卷包。`tools/check.js` 第 4 部分校验抽签池。
+- 开局（2026-12-03）：「以此人开局」先调一次模型编纂（`AT.life.material` → `buildCompilePrompt` → `buildEra`），拼成 `kind: "persona", basis: "history", reign: "公元"` 的时代，`L.register` 放进 `AT.eras`（id 为 `life-人名`，开局 `life`），整份时代配置存在 `g.lifeEra`，读档、导入时重新注册。编纂判定每件亲历之事是主导、卷入还是提及（提及的不进事件池），归成 4～10 个节点做原著节拍；同卷不涉及此人的大事做背景大事（`era.background`）。
+- 引擎的通用化：日期可写"公元736年五月中旬""前206年二月"（`reign: "公元"`，折成同一套日数）；`basis: "history"` 时提示词以史书为准、文风仿历史演义，`turnRule` 换掉日数限制（节点之间可以跨数年）；史实事件带 `year`，只取当前之后两年内的待核。三国线全部样本的提示词逐字不变（改动前后 492 条比对过）。
+- 测试：`node tools/playtest.js --life 张九龄 --starts life --strategies canon --turns 2`（编纂约 $0.15，每回约 $0.1；`--life-from playtest-out/life-张九龄-compile.json` 复用编纂）。编纂样本放 `tools/fixtures/lives/`，`check.js` 会重拼时代并生成提示词。
 - 已知：舆图事件的 `who` 也挂「被提及」的人（如张九龄挂在孟浩然、王维的诗事上），编纂时要分出「此人主导／被卷入／只是提及」。
 
 ## 每回的流水线

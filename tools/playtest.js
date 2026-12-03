@@ -24,7 +24,10 @@ const arg = (name, def) => {
 globalThis.AT = {};
 for (const f of ["data/characters.js", "data/background.js", "data/eras/ruchuan.js", "data/eras/hanzhong.js", "data/eras/jingzhou.js", "data/eras/fujingzhou.js", "data/eras/beifa.js", "data/eras/yiling.js", "data/eras/dongxi.js", "data/eras/kongming.js", "data/eras/nanzheng.js", "data/eras/qishan.js", "data/eras/zaichu.js", "data/eras/wuzhang.js", "data/eras/guanzhong.js", "data/eras/qianli.js", "engine.js"]) require(path.join(ROOT, "web", f));
 const E = AT.engine;
-const ERA = arg("era", "jingzhou");
+let ERA = arg("era", "jingzhou");
+// 随机一生：--life 人名 先编纂再开局（--life-from 编纂结果.json 复用上次的编纂，不再花钱）
+require(path.join(ROOT, "web", "data", "lives", "index.js"));
+require(path.join(ROOT, "web", "life.js"));
 
 // Model, effort and token usage per role, filled from the CLI's JSON result.
 const ROLES = {
@@ -32,7 +35,8 @@ const ROLES = {
   route: { model: arg("route-model", "haiku"), effort: arg("route-effort", "low") },
   repair: { model: arg("model", "sonnet"), effort: arg("effort", "") },
   transition: { model: arg("model", "sonnet"), effort: arg("effort", "") },
-  player: { model: arg("player-model", "haiku"), effort: arg("player-effort", "") }
+  player: { model: arg("player-model", "haiku"), effort: arg("player-effort", "") },
+  compile: { model: arg("model", "sonnet"), effort: arg("effort", "") }
 };
 const SIM_TAG = ROLES.sim.model + (ROLES.sim.effort ? "-" + ROLES.sim.effort : "");
 const usage = {};
@@ -261,8 +265,29 @@ function summarize(r) {
     (last.ending ? `终章「${last.ending.title}」${last.ending.total != null ? `（${last.ending.total}分）` : ""}${last.ending.summary}` : r.error ? `出错：${r.error}` : "未到终章");
 }
 
+async function compileLife(name) {
+  const L = AT.life, p = L.find(name);
+  if (!p) throw new Error(`抽签池里没有 ${name}`);
+  for (const id of p.books) require(path.join(ROOT, "web", "data", "lives", id + ".js"));
+  const M = L.material(p), file = path.join(OUT, `life-${name}-compile.json`);
+  let C;
+  if (arg("life-from")) C = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), arg("life-from")), "utf8")).compiled;
+  else {
+    const prompt = L.buildCompilePrompt(M);
+    console.log(`编纂 ${name}：亲历 ${M.evs.length} 件、地点 ${M.places.length} 处、背景 ${M.background.length} 条，提示词 ${prompt.length} 字`);
+    const raw = await claude(prompt, "compile");
+    try { C = E.parseJSON(raw); } catch (e) { fs.writeFileSync(file.replace(".json", "-raw.txt"), raw); throw new Error("编纂结果不成 JSON"); }
+  }
+  const { era, notes } = L.buildEra(M, C);
+  fs.writeFileSync(file, JSON.stringify({ name, compiled: C, era, notes }, null, 1));
+  if (notes.length) console.log("编纂修补：" + notes.join("；"));
+  console.log(`节点 ${era.starts.life.canonPath.length} 个：${era.starts.life.canonPath.map(n => n.label).join(" → ")}`);
+  return L.register(era);
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
+  if (arg("life")) ERA = await compileLife(arg("life"));
   const jobs = [];
   for (const start of arg("from") ? ["from"] : arg("starts", "canon").split(","))
     for (const strategy of arg("strategies", "prudent").split(","))

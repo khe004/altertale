@@ -1,5 +1,5 @@
 {
- "total": 68.4813,
+ "total": 68.8479,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -204,6 +204,12 @@
    "args": "--era qianli --starts dexin,tutushan --strategies canon,bold --player-model sonnet --parallel 4",
    "calls": 66,
    "usd": 5.8413
+  },
+  {
+   "date": "2026-12-03 06:05",
+   "args": "--life 张九龄 --starts life --strategies canon --turns 2 --parallel 1",
+   "calls": 4,
+   "usd": 0.3666
   }
  ]
 }
