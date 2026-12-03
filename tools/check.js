@@ -173,5 +173,23 @@ console.log("\n== 随机一生（华夏舆图） ==");
   }
 }
 
+// 5. 书架：每个样本都能整理成文章，写成的每一回都在，分段存储不超过 db 单个文档的上限
+console.log("\n== 书架 ==");
+{
+  require(path.join(ROOT, "web", "shelf.js"));
+  let n = 0;
+  for (const f of fs.readdirSync(path.join(__dirname, "fixtures")).filter(f => f.endsWith(".json"))) {
+    const g = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", f), "utf8")).game;
+    const a = AT.shelf.build(g), all = [...(g.past || []), g].flatMap(s => s.chapters || []);
+    if (!a.chapters) fail(`${f}：整理不出文章`);
+    const texts = new Set(a.blocks.filter(b => b.k === "ch").map(b => b.text).filter(Boolean));
+    for (const c of all) if (c.text && !texts.has(c.text)) fail(`${f}：「${c.title}」没进文章`);
+    for (const part of AT.shelf.split(a.blocks)) if (Buffer.byteLength(JSON.stringify({ blocks: part })) > 250 * 1024) fail(`${f}：一段超过 250 KiB`);
+    AT.shelf.toText(a);
+    n++;
+  }
+  console.log(`  ${n} 个样本都能整理成文章`);
+}
+
 console.log(errors ? `\n${errors} 处错误` : "\n全部通过");
 process.exit(errors ? 1 : 0);

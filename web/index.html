@@ -348,6 +348,57 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
   .at-graph, .at-map, .at-tl { grid-template-columns: minmax(0, 1fr); }
   .at-wl .ab { margin-left: 0; }
 }
+/* 书架：收起来的故事，回头再读。阅读页是一栏宋体正文，章前一枚朱印 */
+.shelf { position: fixed; inset: 0; z-index: 45; overflow-y: auto; background: var(--paper); color: var(--ink); padding: 1rem 16px 4rem; }
+.shelf-in { max-width: 44rem; margin: 0 auto; }
+.shelf .rp-top { margin-bottom: 0.8rem; }
+.shelf .rp-top h2 { margin-right: auto; font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; color: var(--indigo); }
+.sh-acts { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.sh-cur { border: 1px dashed var(--line); border-radius: 4px; padding: 0.7rem 0.9rem; margin: 0 0 1.2rem; font-family: var(--font-ui); font-size: 0.85rem; color: var(--muted); }
+.sh-cur b { color: var(--ink); font-weight: 500; }
+.sh-cur .row { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.5rem; }
+.sh-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.7rem; }
+.sh-book { display: grid; grid-template-columns: 0.5rem minmax(0, 1fr); width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 0; color: inherit; }
+.sh-book::before { content: ""; background: var(--indigo); border-radius: 3px 0 0 3px; }
+.sh-book.lost::before { background: var(--seal); }
+.sh-book > span { padding: 0.7rem 0.9rem; display: grid; gap: 0.15rem; }
+.sh-book strong { font-size: 1.15rem; font-weight: 600; }
+.sh-book .m { font-family: var(--font-ui); font-size: 0.78rem; color: var(--muted); }
+.sh-book .e { font-size: 0.9rem; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sh-book:hover { border-color: var(--muted); }
+.sh-empty { font-family: var(--font-ui); color: var(--muted); font-size: 0.9rem; }
+.rd { max-width: 38rem; margin: 0 auto; }
+.rd-bar { position: sticky; top: -1rem; z-index: 2; background: var(--paper); display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; padding: 1.5rem 0 0.5rem; margin: -1rem 0 1rem; border-bottom: 1px solid var(--line); }
+.rd-bar .sp { flex: 1; }
+.rd h1 { font-family: var(--font-display); font-weight: 400; font-size: 2.2rem; color: var(--indigo); text-align: center; margin: 1.5rem 0 0.2rem; line-height: 1.3; }
+.rd .rd-sub { text-align: center; font-family: var(--font-ui); font-size: 0.8rem; color: var(--muted); margin: 0 0 1.5rem; }
+.rd-toc { font-family: var(--font-ui); font-size: 0.85rem; border: 1px solid var(--line); border-radius: 3px; padding: 0.4rem 0.8rem; margin: 0 0 2rem; }
+.rd-toc summary { cursor: pointer; color: var(--muted); }
+.rd-toc ol { margin: 0.4rem 0; padding: 0; list-style: none; }
+.rd-toc .n { display: inline-block; min-width: 2.2em; color: var(--muted); }
+.rd-toc a { color: var(--ink); text-decoration: none; }
+.rd-toc a:hover { color: var(--indigo); text-decoration: underline; }
+.rd-toc .v { margin: 0.5rem 0 0.1rem; color: var(--muted); }
+.rd-vol { text-align: center; margin: 3rem 0 1.5rem; }
+.rd-vol h2 { font-family: var(--font-display); font-weight: 400; font-size: 1.7rem; margin: 0; letter-spacing: 0.1em; }
+.rd-vol p { font-family: var(--font-ui); font-size: 0.8rem; color: var(--muted); margin: 0.2rem 0 0; }
+.rd-years { font-size: 0.9rem; color: var(--muted); border-left: 2px solid var(--line); padding: 0.2rem 0 0.2rem 0.9rem; margin: 0 0 2rem; }
+.rd-years p { margin: 0.2rem 0; text-indent: 0; }
+.rd-years .when { font-family: var(--font-ui); font-size: 0.78rem; margin-right: 0.5rem; }
+.rd-ch { margin: 2.2rem 0 0; scroll-margin-top: 3.5rem; }
+.rd-ch h3 { font-size: 1.25rem; font-weight: 600; margin: 0 0 1rem; display: flex; gap: 0.7rem; align-items: center; }
+.rd-ch h3 .seal { flex: none; }
+.rd-ch p { margin: 0 0 0.9rem; text-indent: 2em; font-size: 1.06rem; line-height: 2; }
+.rd-ch .brief { text-indent: 0; font-size: 0.92rem; color: var(--muted); }
+.rd-order { font-family: var(--font-ui); font-size: 0.82rem; color: var(--muted); margin: 0.4rem 0 0; padding: 0.5rem 0.8rem; background: var(--panel); border-radius: 3px; }
+.rd-order span { color: var(--indigo); margin-right: 0.4rem; }
+details.rd-order summary { cursor: pointer; }
+details.rd-order[open] summary { margin-bottom: 0.3rem; }
+.rd-end { margin: 2.5rem 0 0; text-align: center; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 1.2rem 0.5rem; }
+.rd-end .k { font-family: var(--font-ui); font-size: 0.78rem; color: var(--seal); letter-spacing: 0.1em; }
+.rd-end h3 { font-size: 1.3rem; margin: 0.3rem 0 0.5rem; }
+.rd-end p { text-align: left; text-indent: 2em; margin: 0; }
+.rd-fin { text-align: center; font-family: var(--font-display); font-size: 1.4rem; color: var(--muted); margin: 3rem 0 1rem; }
 @media (prefers-reduced-motion: reduce) {
   .dots::after { animation: none; }
   .gauge .bar i { transition: none; }
@@ -360,7 +411,7 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
     <span class="date" id="date"></span>
     <button class="ui-btn" id="atlasBtn" type="button" hidden>世界图谱</button>
     <button class="ui-btn" id="callsBtn" type="button" hidden>提示词</button>
-    <button class="ui-btn" id="exportBtn" type="button" hidden>导出</button>
+    <button class="ui-btn" id="shelfBtn" type="button">书架</button>
     <button class="ui-btn" id="restartBtn" type="button" hidden>另开一局</button>
   </div>
 </header>
@@ -370,6 +421,7 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 </div>
 <div id="calls" class="calls" hidden role="dialog" aria-label="调用记录"></div>
 <div id="atlas" class="atlas" hidden role="dialog" aria-label="世界图谱"></div>
+<div id="shelf" class="shelf" hidden role="dialog" aria-label="书架"></div>
 
 <script src="data/characters.js"></script>
 <script src="data/background.js"></script>
@@ -390,6 +442,7 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 <script src="engine.js"></script>
 <script src="data/lives/index.js"></script>
 <script src="life.js"></script>
+<script src="shelf.js"></script>
 <script>
 "use strict";
 
@@ -439,6 +492,7 @@ const paras = t => String(t).split(/\n+/).map(s => s.trim()).filter(Boolean).map
 const current = () => game.chapters[game.chapters.length - 1];
 
 function save() {
+  if (game) shelfSync();
   let data;
   try { data = JSON.stringify(game); } catch (e) { return; }
   try { localStorage.setItem(STORE_KEY, data); }
@@ -1014,7 +1068,6 @@ function render() {
   if (!!busy !== wasBusy) { if (wasBusy && !busy) markDone(); wasBusy = !!busy; syncAwake(!!busy); }
   const main = $("#main");
   $("#restartBtn").hidden = !game;
-  $("#exportBtn").hidden = !game;
   $("#callsBtn").hidden = !callLog.length;
   $("#atlasBtn").hidden = !game;
   if (atlasOpen) { if (game) openAtlas(true); else openAtlas(false); }
@@ -1096,7 +1149,7 @@ function renderPast() {
     ${(s0.years || []).length ? `<ul class="years">${s0.years.map(y => `<li><span class="when">${esc(y.when)}</span>${esc(y.what)}</li>`).join("")}</ul>` : ""}
     ${inh && inh.setup ? `<p class="rp-m">${esc(inh.setup.replace(/^【[^】]*】\n?/, ""))}</p>` : ""}
   </details>` : ""}
-  ${busy ? "" : `<p class="rp-m"><button class="ui-btn" id="retransBtn" type="button">回到《${esc(E.era(past[past.length - 1]).name)}》终章，重新进入${esc(era().name)}</button> 本时代已打的${cn(game.chapters.length)}回会丢掉，可先导出。</p>`}</div>`;
+  ${busy ? "" : `<p class="rp-m"><button class="ui-btn" id="retransBtn" type="button">回到《${esc(E.era(past[past.length - 1]).name)}》终章，重新进入${esc(era().name)}</button> 本时代已打的${cn(game.chapters.length)}回会丢掉，可先在书架里导出存档。</p>`}</div>`;
 }
 
 function renderStream() {
@@ -1701,6 +1754,118 @@ function openAtlas(on) {
 }
 document.addEventListener("keydown", e => { if (e.key === "Escape" && atlasOpen) openAtlas(false); });
 
+/* ───────── 书架：收起来的故事，回头再读 ───────── */
+// 一局一篇文章（game.storyId）。收进书架后，每写成一回自动更新；一个时代打完自动收进。
+// 在书架里删掉了当前这一局的文章，就不再自动收（game.shelfOff）。
+let shelfOpen = false, shelfView = null, shelfMsg = "", shelfDelArm = false;
+const shelfDate = t => { if (!t) return ""; const d = new Date(t), pad = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const wan = n => n >= 10000 ? `约${(n / 10000).toFixed(1).replace(/\.0$/, "")}万字` : `${n}字`;
+
+function renderShelfList(items) {
+  const g = game, on = g && g.storyId && AT.shelf.has(g.storyId);
+  const cur = g ? `<div class="sh-cur">当前这一局：<b>${esc(E.era(g).name)}</b> · 第${cn(g.chapters.length)}回　${on ? "已在书架上，每写成一回会自动更新。" : "还没收进书架。"}
+    <div class="row">${on ? `<button class="ui-btn" type="button" data-sh="read" data-id="${esc(g.storyId)}">读这一篇</button>` : `<button class="ui-btn" type="button" data-sh="add">收进书架</button>`}
+    <button class="ui-btn" type="button" data-sh="export">导出存档文件</button><span id="shMsg">${esc(shelfMsg)}</span></div></div>` : "";
+  const list = items == null ? `<p class="sh-empty">正在取书架<span class="dots"></span></p>`
+    : items.length ? `<ul class="sh-list">${items.map(a => `<li><button class="sh-book${a.end && a.end.type === "败局" ? " lost" : ""}" type="button" data-sh="read" data-id="${esc(a.id)}"><span>
+        <strong>${esc(a.title)}</strong>
+        <span class="m">${esc(a.sub || "")} · ${wan(a.chars || 0)} · ${esc(shelfDate(a.updatedAt))}</span>
+        ${a.end ? `<span class="e">${esc(a.end.type === "败局" ? "败局" : a.end.type === "胜局" ? "胜局" : "终章")}「${esc(a.end.title)}」${esc(a.end.summary || "")}</span>` : `<span class="e">未完，待续</span>`}
+      </span></button></li>`).join("")}</ul>`
+    : `<p class="sh-empty">书架还是空的。打完一个时代会自动收进来，也可以随时把当前这一局收进来。</p>`;
+  return `<div class="shelf-in"><div class="rp-top"><h2>书架</h2><span class="sh-acts"><button class="ui-btn" type="button" data-sh="close">关闭</button></span></div>
+    ${cur}${list}
+    <p class="rp-m" style="margin-top:1.5rem">${AT.shelf.backend() === "local" ? "本地运行：文章存在这台电脑的浏览器里。" : "文章存在你的 claude.ai 账户里，只有你自己看得到，换设备也在。"}</p></div>`;
+}
+
+function renderReader(a) {
+  const toc = [], body = [];
+  let vols = 0, ci = 0;
+  const oneVol = (a.blocks || []).filter(b => b.k === "vol").length < 2;
+  for (const b of a.blocks || []) {
+    if (b.k === "vol") { vols++; if (oneVol) continue; toc.push(`<li class="v">${esc(b.name)}</li>`); body.push(`<div class="rd-vol"><h2>${esc(b.name)}</h2>${b.note ? `<p>${esc(b.note)}</p>` : ""}</div>`); }
+    else if (b.k === "years") body.push(`<div class="rd-years"><p class="rp-m">其间数年</p>${b.items.map(y => `<p><span class="when">${esc(y.when)}</span>${esc(y.what)}</p>`).join("")}</div>`);
+    else if (b.k === "ch") { const id = `rd-${ci++}`; toc.push(`<li><a href="#${id}" data-goto="${id}"><span class="n">${cn(b.n)}</span>${esc(b.title)}</a></li>`);
+      body.push(`<section class="rd-ch" id="${id}"><h3><span class="seal">${cn(b.n)}</span>${esc(b.title)}</h3>${b.text ? paras(b.text) : `<p class="brief">（这一回没有写成文字，以下是当回之事）</p>${String(b.brief).split(/\n+/).filter(Boolean).map(x => `<p class="brief">${esc(x)}</p>`).join("")}`}</section>`); }
+    else if (b.k === "order") body.push(b.text.length > 80 ? `<details class="rd-order"><summary><span>${esc(b.who)}</span>${esc(b.text.slice(0, 40))}……</summary>${esc(b.text)}</details>` : `<p class="rd-order"><span>${esc(b.who)}</span>${esc(b.text)}</p>`);
+    else if (b.k === "end") body.push(`<div class="rd-end"><div class="k">${esc(b.type === "败局" ? "败局" : b.type === "胜局" ? "胜局" : "终章")}</div><h3>${esc(b.title)}</h3><p>${esc(b.summary)}</p></div>`);
+  }
+  return `<div class="rd"><div class="rd-bar"><button class="ui-btn" type="button" data-sh="back">← 书架</button><span class="sp"></span>
+      <button class="ui-btn" type="button" data-sh="txt">下载文本</button>
+      <button class="ui-btn" type="button" data-sh="del">${shelfDelArm ? "再点一次确认删除" : "删除"}</button>
+      <button class="ui-btn" type="button" data-sh="close">关闭</button></div>
+    <h1>${esc(a.title)}</h1><p class="rd-sub">${esc(a.sub || "")} · ${wan(a.chars || 0)} · ${esc(shelfDate(a.updatedAt))}</p>
+    ${ci > 1 ? `<details class="rd-toc"><summary>目录 · ${cn(ci)}回${vols > 1 ? ` · ${cn(vols)}卷` : ""}</summary><ol>${toc.join("")}</ol></details>` : ""}
+    ${body.join("")}
+    <p class="rd-fin">${a.end ? "全卷终" : "未完待续"}</p></div>`;
+}
+
+async function openShelf(on, view) {
+  shelfOpen = on;
+  const box = $("#shelf");
+  box.hidden = !on;
+  document.body.style.overflow = on ? "hidden" : "";
+  if (!on) { box.innerHTML = ""; shelfView = null; return; }
+  if (view !== undefined) { shelfView = view; shelfDelArm = false; }
+  if (shelfView && shelfView.blocks) { box.innerHTML = renderReader(shelfView); }
+  else {
+    box.innerHTML = renderShelfList(null);
+    let items = null;
+    try { items = await AT.shelf.list(true); } catch (e) { box.innerHTML = renderShelfList([]); $("#shMsg") && ($("#shMsg").textContent = "书架取不到，稍后再试"); bindShelf(); return; }
+    if (!shelfOpen || shelfView) return;
+    box.innerHTML = renderShelfList(items);
+  }
+  bindShelf();
+}
+
+function bindShelf() {
+  const box = $("#shelf");
+  box.querySelectorAll("[data-goto]").forEach(a => a.onclick = e => { e.preventDefault(); const t = document.getElementById(a.dataset.goto); if (t) t.scrollIntoView({ behavior: "smooth" }); });
+  box.querySelectorAll("[data-sh]").forEach(b => b.onclick = async () => {
+    const act = b.dataset.sh;
+    if (act === "close") return openShelf(false);
+    if (act === "back") { box.scrollTop = 0; return openShelf(true, null); }
+    if (act === "export") return exportGame(game, b);
+    if (act === "add") {
+      b.disabled = true; b.textContent = "正在收进……";
+      try { delete game.shelfOff; await AT.shelf.put(game); save(); shelfMsg = ""; }
+      catch (e) { shelfMsg = e && e.message === "empty" ? "这一局还没有正文" : "没存上，稍后再试"; }
+      return openShelf(true, null);
+    }
+    if (act === "read") {
+      b.disabled = true;
+      try { const a = await AT.shelf.get(b.dataset.id); if (!a) throw new Error(); box.scrollTop = 0; return openShelf(true, a); }
+      catch (e) { b.disabled = false; shelfMsg = "这一篇读不出来"; return openShelf(true, null); }
+    }
+    if (act === "txt") { const a = shelfView; return saveFile(`${a.title}-${stamp()}.txt`, AT.shelf.toText(a), b, "text/plain;charset=utf-8"); }
+    if (act === "del") {
+      if (!shelfDelArm) { shelfDelArm = true; b.textContent = "再点一次确认删除"; setTimeout(() => { if (shelfDelArm && b.isConnected) { shelfDelArm = false; b.textContent = "删除"; } }, 4000); return; }
+      const id = shelfView.id; b.disabled = true;
+      try { await AT.shelf.del(id); if (game && game.storyId === id) { game.shelfOff = true; save(); } } catch (e) { shelfMsg = "没删掉，稍后再试"; }
+      box.scrollTop = 0; return openShelf(true, null);
+    }
+  });
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape" && shelfOpen) openShelf(false); });
+$("#shelfBtn").onclick = () => openShelf(!shelfOpen, null);
+
+// 自动更新：已收进书架的这一局，存档后（每写成一回、推演完一步）过几秒同步一次；一个时代打完、还没收的，自动收进
+let shelfTimer = 0, shelfSyncing = false;
+function shelfSync() {
+  clearTimeout(shelfTimer);
+  shelfTimer = setTimeout(async () => {
+    const g = game;
+    if (!g || shelfSyncing || g.shelfOff) return;
+    if (busy) return shelfSync();
+    const on = g.storyId && AT.shelf.has(g.storyId);
+    const ended = !!(g.chapters.length && current().state.ending);
+    if (!on && !ended) return;
+    shelfSyncing = true;
+    try { const had = g.storyId; await AT.shelf.put(g); if (!had) save(); } catch (e) {}
+    shelfSyncing = false;
+  }, 4000);
+}
+
 /* ───────── 交互 ───────── */
 
 function startGame(eraId, k) {
@@ -1988,7 +2153,6 @@ $("#callsBtn").onclick = () => openCalls(!callsOpen);
 $("#atlasBtn").onclick = () => { atlasK = null; openAtlas(!atlasOpen); };
 
 $("#restartBtn").onclick = restart;
-$("#exportBtn").onclick = () => exportGame(game, $("#exportBtn"));
 
 // 旧存档：补上时代与默认方略
 function upgrade(g) {
@@ -2011,6 +2175,7 @@ function boot(data) {
   if (game) upgrade(game);
   render();
   initLLM();
+  AT.shelf.list().then(() => { if (game) shelfSync(); }).catch(() => {});
 }
 window.claude?.hot?.snapshot?.(() => ({ game: busy ? null : game }));
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
