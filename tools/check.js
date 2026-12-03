@@ -135,5 +135,29 @@ for (const f of fs.readdirSync(path.join(__dirname, "fixtures"))) {
   }
 }
 
+// 4. 随机一生：抽签池里每人都能从所在各卷取出足够的亲历事件，事件人物都在卷的人物表里
+console.log("\n== 随机一生（华夏舆图） ==");
+{
+  require(path.join(ROOT, "web", "data", "lives", "index.js"));
+  require(path.join(ROOT, "web", "life.js"));
+  const L = AT.life, R = AT.lives.rule;
+  for (const b of AT.lives.books) {
+    const f = path.join(ROOT, "web", "data", "lives", b[0] + ".js");
+    if (!fs.existsSync(f)) { fail(`缺分卷包 ${b[0]}.js`); continue; }
+    require(f);
+  }
+  let n = 0;
+  for (const r of AT.lives.people) {
+    const p = L.person(r), evs = L.events(p);
+    if (evs.length !== p.n) fail(`${p.name}：亲历事件 ${evs.length} 件，与抽签池记的 ${p.n} 不符`);
+    if (evs.length < R.minEvents) fail(`${p.name}：亲历事件不足 ${R.minEvents} 件`);
+    if (evs.some(e => e.y > R.lastYear)) fail(`${p.name}：有 ${R.lastYear} 年以后的事件`);
+    if (!L.bio(p)) fail(`${p.name}：没有简介`);
+    n++;
+  }
+  for (const [id, B] of Object.entries(AT.lifeBooks)) for (const e of B.events) for (const w of e[9]) if (!e[10].includes(w) && !B.people[w]) fail(`${id}：事件「${e[3]}」的人物 ${w} 不在本卷人物表`);
+  console.log(`  抽签池 ${n} 人，分卷 ${Object.keys(AT.lifeBooks).length} 个`);
+}
+
 console.log(errors ? `\n${errors} 处错误` : "\n全部通过");
 process.exit(errors ? 1 : 0);

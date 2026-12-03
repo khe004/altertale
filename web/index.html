@@ -68,6 +68,12 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
 .start-card { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1rem 1.1rem; display: grid; gap: 0.35rem; }
 .start-card:hover { border-color: var(--indigo); }
+.life-ctl { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.6rem 0; }
+.life-ctl select { font: inherit; font-family: var(--font-ui); font-size: 0.85rem; padding: 0.3rem 0.4rem; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
+.life-card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1rem 1.1rem; }
+.life-head { display: flex; gap: 0.7rem; align-items: baseline; flex-wrap: wrap; font-family: var(--font-ui); font-size: 0.85rem; color: var(--muted); }
+.life-head strong { font-family: var(--font-display); font-weight: 400; font-size: 1.9rem; color: var(--indigo); }
+.life-ev { font-size: 0.88rem; color: var(--muted); line-height: 1.7; margin: 0.2rem 0 0.5rem; }
 .start-card .k { font-family: var(--font-ui); font-size: 0.72rem; letter-spacing: 0.12em; color: var(--muted); }
 .start-card strong { font-family: var(--font-display); font-weight: 400; font-size: 1.45rem; color: var(--indigo); line-height: 1.3; }
 .start-card span { font-size: 0.9rem; color: var(--muted); line-height: 1.7; }
@@ -367,6 +373,8 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 <script src="data/eras/guanzhong.js"></script>
 <script src="data/eras/qianli.js"></script>
 <script src="engine.js"></script>
+<script src="data/lives/index.js"></script>
+<script src="life.js"></script>
 <script>
 "use strict";
 
@@ -1332,6 +1340,31 @@ function renderMap(places, ev = era(), path = []) {
   </svg>`;
 }
 
+// 随机一生：抽签与命签。分卷包按需载入（data/lives/<卷>.js）
+const lifePick = { era: "", size: "", who: null, loading: false, error: "" };
+const lifeLoad = id => AT.lifeBooks[id] ? Promise.resolve() : new Promise((ok, no) => {
+  const s = document.createElement("script");
+  s.src = `data/lives/${id}.js`; s.onload = ok; s.onerror = () => no(new Error(id)); document.head.appendChild(s);
+});
+function renderLifeCard() {
+  const p = lifePick.who;
+  if (lifePick.error) return `<p class="rp-m">${esc(lifePick.error)}</p>`;
+  if (!p) return "";
+  if (lifePick.loading) return `<p class="rp-m">正在翻检史籍<span class="dots"></span></p>`;
+  const L = AT.life, evs = L.events(p), co = L.costars(p, evs, 12);
+  const vols = p.books.map(id => L.book(id)).filter(Boolean);
+  const facs = [...new Set(L.factions(p).filter(f => f && f !== p.era))];
+  const by = {}; evs.forEach(e => { by[e.k] = (by[e.k] || 0) + 1; });
+  const KN = { war: "战事", pol: "政事", dip: "外交", eco: "民生", cul: "文化" };
+  return `<div class="life-card">
+    <div class="life-head"><strong>${esc(p.name)}</strong>${p.zi ? `<span>字${esc(p.zi)}</span>` : ""}<span>${esc(p.life || "生卒不详")}</span><span>${esc(p.era)}</span>${facs.length ? `<span>${esc(facs.join("、"))}</span>` : ""}</div>
+    <p>${esc(L.plain(L.bio(p)))}</p>
+    <p class="rp-m">见于华夏舆图 ${vols.map(b => `卷${cn(b[5])}《${esc(b[1])}》`).join("、")}；亲历大事 ${evs.length} 件（${Object.entries(by).map(([k, n]) => `${KN[k] || k} ${n}`).join("、")}），${esc(L.year(evs[0].y))}至${esc(L.year(evs[evs.length - 1].y))}。常相交集的人：${co.map(([n, c]) => `${esc(n)}（${c}）`).join("、")}。</p>
+    <details class="events"><summary>史书里的一生 · ${evs.length} 件（会剧透结局）</summary><ul>${evs.map(e => `<li><span class="when">${esc(L.year(e.y))}${e.mo ? e.mo + " 月" : ""}${e.cal ? ` · ${esc(e.cal.split(" · ")[0])}` : ""}</span><b>${esc(e.t)}</b>（${esc(e.p)}${e.m ? "，" + esc(e.m) : ""}）<div class="life-ev">${esc(L.plain(e.d))}</div></li>`).join("")}</ul></details>
+    <p><button class="ui-btn" type="button" disabled title="下一步：编纂这一生的骨架、生成开局">以此人开局（尚未写成）</button></p>
+  </div>`;
+}
+
 function renderIntro() {
   const saved = load();
   return `<div class="intro story">
@@ -1354,6 +1387,17 @@ function renderIntro() {
         <p>${esc(ev.intro)}</p>
         <div class="starts">${Object.entries(ev.starts).map(([k, o]) => `<button class="start-card" type="button" data-era="${id}" data-start="${k}"><span class="k">原著开局 · 扮演${esc(ev.player)}</span><strong>${esc(o.label)}</strong><span>${esc(o.blurb)}</span></button>`).join("")}</div>
       </section>`; }).join("")}
+    ${AT.lives ? `<section class="era-pick" id="lifePick">
+        <h2><span class="era-no">随机一生 · 试点</span>历史人物的一生<small>据华夏舆图 · ${AT.lives.people.length} 人</small></h2>
+        <p class="tag">抽一个历史人物，你就是此人。此人亲历的大事是这一生的骨架：照史书走，就照史书发生；改一个选择，此后的一生重新推演。</p>
+        <div class="life-ctl">
+          <select id="lifeEra"><option value="">不限朝代</option>${AT.lives.eras.filter(e => AT.life.pool({ era: e }).length).map(e => `<option${e === lifePick.era ? " selected" : ""}>${esc(e)}</option>`).join("")}</select>
+          <select id="lifeSize">${Object.entries(AT.life.SIZES).map(([k, v]) => `<option value="${k}"${k === lifePick.size ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+          <button class="ui-btn" id="lifeRoll" type="button">${lifePick.who ? "重抽一人" : "抽一人"}</button>
+          <span class="rp-m" id="lifeCount"></span>
+        </div>
+        <div id="lifeCard">${renderLifeCard()}</div>
+      </section>` : ""}
     <details class="past-era fantasy"><summary>幻想开局（调试用，正式版会撤下：这些局面本该在原著开局里打出来）</summary>
       <div class="starts">
         ${FANTASY_ORDER.flatMap(id => Object.entries(AT.eras[id].starts).filter(([, o]) => !o.rails).map(([k, o]) => `<button class="start-card" type="button" data-era="${id}" data-start="${k}"><span class="k">${esc(AT.eras[id].name)}</span><strong>${esc(o.label)}</strong><span>${esc(o.blurb || AT.eras[id].tagline)}</span></button>`)).join("")}
@@ -1533,6 +1577,21 @@ function startGame(eraId, k) {
 }
 
 function bindIntro() {
+  if ($("#lifeRoll")) {
+    const count = () => { $("#lifeCount").textContent = `可抽 ${AT.life.pool(lifePick).length} 人`; };
+    count();
+    $("#lifeEra").onchange = e => { lifePick.era = e.target.value; count(); };
+    $("#lifeSize").onchange = e => { lifePick.size = e.target.value; count(); };
+    $("#lifeRoll").onclick = async () => {
+      const p = AT.life.pick(lifePick, Math.random, lifePick.who && lifePick.who.name);
+      if (!p) return;
+      Object.assign(lifePick, { who: p, loading: true, error: "" });
+      $("#lifeRoll").textContent = "重抽一人"; $("#lifeCard").innerHTML = renderLifeCard();
+      try { await Promise.all(p.books.map(lifeLoad)); } catch (e) { lifePick.error = `载入卷「${e.message}」失败`; }
+      if (lifePick.who !== p) return;
+      lifePick.loading = false; $("#lifeCard").innerHTML = renderLifeCard();
+    };
+  }
   document.querySelectorAll("[data-start]").forEach(b => b.onclick = () => startGame(b.dataset.era, b.dataset.start));
   const r = $("#resumeBtn");
   if (r) r.onclick = () => { game = load(); upgrade(game); render(); };
