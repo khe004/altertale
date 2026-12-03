@@ -21,7 +21,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: <当前会话链接>
   ```
-- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 107，随机一生「以此人开局」可用），capabilities 为 `sample`、`downloads`（重发时省略即沿用）。
+- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 108，随机一生地图有底图与当时疆域），capabilities 为 `sample`、`downloads`（重发时省略即沿用）。
 - 发布：`file_path` = `web/index.html`，`url` 填上面的链接，`files` 映射：
   `data/characters.js`、`data/background.js`、`data/eras/ruchuan.js`、`data/eras/hanzhong.js`、`data/eras/jingzhou.js`、`data/eras/fujingzhou.js`、`data/eras/beifa.js`、`data/eras/yiling.js`、`data/eras/dongxi.js`、`data/eras/kongming.js`、`data/eras/nanzheng.js`、`data/eras/qishan.js`、`data/eras/zaichu.js`、`data/eras/wuzhang.js`、`data/eras/guanzhong.js`、`data/eras/qianli.js`、`engine.js` → 对应的 `web/...` 文件。
   新对话第一次发布会被拒（"没读过已发布内容"）：先用 Artifact `read` + `path` 读回被点名的文件，确认与上一个提交一致后再发。
@@ -56,6 +56,8 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - 引擎的通用化：日期可写"公元736年五月中旬""前206年二月"（`reign: "公元"`，折成同一套日数）；`basis: "history"` 时提示词以史书为准、文风仿历史演义，`turnRule` 换掉日数限制（节点之间可以跨数年）；史实事件带 `year`，只取当前之后两年内的待核。三国线全部样本的提示词逐字不变（改动前后 492 条比对过）。
 - 测试：`node tools/playtest.js --life 张九龄 --starts life --strategies canon --turns 2`（编纂约 $0.15，每回约 $0.1；`--life-from playtest-out/life-张九龄-compile.json` 复用编纂）。编纂样本放 `tools/fixtures/lives/`，`check.js` 会重拼时代并生成提示词。
 - 已知：舆图事件的 `who` 也挂「被提及」的人（如张九龄挂在孟浩然、王维的诗事上），编纂时要分出「此人主导／被卷入／只是提及」。
+
+- 地图底图（Version 108 起）：`web/data/lives/geo.js` 是华夏舆图 basemaps/china 的今地级区拼块（拓扑简化，约 380 KB，进游戏才载入）、河流、湖泊；分卷包的 `terr` 是该卷各拼块归哪个种子点、种子点随时间归哪方。`AT.life.basemap(era, 公历年)` 画海陆、当时疆域（按当回日期）、海岸、疆界、河湖；投影存在 `era.proj`，早先存档按地点坐标反推。
 
 ## 每回的流水线
 

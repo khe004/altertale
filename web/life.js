@@ -169,7 +169,8 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
   L.map = function (places) {
     const xs = places.map(x => x.ll[0]), ys = places.map(x => x.ll[1]);
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const w = Math.max(x1 - x0, 0.5), h = Math.max(y1 - y0, 0.5), k = Math.min(350 / w, 190 / h);
+    // 至少看到方圆两度上下，免得只有一城时整张图只是一块地
+    const w = Math.max(x1 - x0, 2.4), h = Math.max(y1 - y0, 1.3), k = Math.min(350 / w, 190 / h);
     const ox = 200 - (x0 + x1) / 2 * k, oy = 118 + (y0 + y1) / 2 * k;
     const pos = {}; for (const x of places) pos[x.name] = [Math.round(ox + x.ll[0] * k), Math.round(oy - x.ll[1] * k)];
     // 最小生成树保证连通，再给每地连上最近的一处
@@ -180,7 +181,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
     for (let i = 0; i < n; i++) { let b = -1; for (let j = 0; j < n; j++) if (j !== i && (b < 0 || d(i, j) < d(i, b))) b = j; if (b >= 0) add(i, b); }
     const routes = [...edges].map(e => { const [i, j] = e.split("-").map(Number), dist = d(i, j) * 1.3, days = PACE.map(v => Math.max(1, Math.round(dist / v)));
       return [places[i].name, places[j].name, days, days, `约${Math.round(dist / 0.5)}里`]; });
-    return { pos, routes };
+    return { pos, routes, proj: [+k.toFixed(4), +ox.toFixed(2), +oy.toFixed(2)] };
   };
 
   const VARS = ["--shu", "--wei", "--wu", "--lu", "--zhang"];
@@ -253,7 +254,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
       factions: fac, factionNames, mapTitle: `${p.name}行迹`, gauges,
       reportPlaces: places.slice(0, 3).map(x => x.name), delegates: [],
       tiers: TIERS, tierNote: "天数依次为 信使 / 轻骑 / 随从。信使是书信或遣去的人；轻骑是本人带少数从人疾行；随从是连同家眷、僚属、车马一起走",
-      cast, cards, places: map.pos, capital: places[0].name, rivers: [], mountains: [], routes: map.routes,
+      cast, cards, places: map.pos, proj: map.proj, capital: places[0].name, rivers: [], mountains: [], routes: map.routes,
       dateExample: S.date || `${yr(evs[0].y)}五月中旬`, plansHint: C.plansHint || "与他利害相关的各方",
       setting: `${C.setting || ""}\n地图只画此人一生行迹所到的地方，驿程按直线距离估算。`,
       canonEvents,
@@ -278,6 +279,95 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
     };
     return { era, notes };
   };
+
+  // ---------- 底图：海陆、今地级区拼块按当时疆域上色、河流湖泊（华夏舆图 basemaps/china 与各卷疆域） ----------
+  // 需要的数据：geo.js 与此人所在各卷的分卷包（疆域在分卷包的 terr 里）；没载入时返回 null，由页面载入后重画
+  L.geoNeeds = ev => ev && ev.life ? ["geo", ...ev.life.books].filter(id => id === "geo" ? !AT.lifeGeo : !AT.lifeBooks[id]) : [];
+  const G = {};   // 按时代缓存：投影后的拼块路径、弧的两侧
+  // 投影：编纂时存的 [k, ox, oy]；早先的存档没有，按此人的行迹重算
+  L.proj = function (ev) {
+    if (ev.proj) return ev.proj;
+    const p = (AT.lives.people.filter(r => r[0] === ev.life.name).map(P).find(q => q.books.join() === ev.life.books.join())) || L.find(ev.life.name);
+    if (!p) return null;
+    // 按存下的地点坐标反推（编纂时的取景可能与现在的规则不同）
+    const pl = L.material(p).places.filter(x => ev.places[x.name]);
+    if (!pl.length) return null;
+    const ext = f => Math.max(...pl.map(f)) - Math.min(...pl.map(f));
+    const k = ext(x => x.ll[0]) > 0.05 ? ext(x => ev.places[x.name][0]) / ext(x => x.ll[0]) : ext(x => x.ll[1]) > 0.05 ? ext(x => ev.places[x.name][1]) / ext(x => x.ll[1]) : L.map(pl).proj[0];
+    const avg = f => pl.reduce((n, x) => n + f(x), 0) / pl.length;
+    return (ev.proj = [k, avg(x => ev.places[x.name][0] - x.ll[0] * k), avg(x => ev.places[x.name][1] + x.ll[1] * k)]);
+  };
+  function prep(ev) {
+    if (G[ev.id]) return G[ev.id];
+    const geo = AT.lifeGeo, [k, ox, oy] = L.proj(ev);
+    const X = v => +(ox + v / 100 * k).toFixed(1), Y = v => +(oy - v / 100 * k).toFixed(1);
+    const inView = (x0, y0, x1, y1) => x1 > -20 && x0 < 420 && y1 > -20 && y0 < 256;
+    const arc = geo.arcs.map(a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([X(a[i]), Y(a[i + 1])]); return o; });
+    const box = pts => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return [x0, y0, x1, y1]; };
+    const side = geo.arcs.map(() => []);
+    const cells = geo.cells.map(([n, pv, nb, cx, cy, rings], i) => {
+      const R = rings.map(r => r.flatMap((a, j) => { side[a < 0 ? ~a : a].push(i); const s = a < 0 ? arc[~a].slice().reverse() : arc[a]; return j ? s.slice(1) : s; }));
+      const b = box(R[0]);
+      return { i, nb, b, vis: inView(...b), d: R.map(r => "M" + r.map(q => q.join(",")).join("L") + "Z").join(""), c: [X(cx * 100), Y(cy * 100)], area: Math.max(1, (b[2] - b[0]) * (b[3] - b[1])) };
+    });
+    const arcD = i => "M" + arc[i].map(q => q.join(",")).join("L");
+    const arcVis = arc.map(a => inView(...box(a)));
+    const line = l => { const o = []; for (let i = 0; i < l.length; i += 2) o.push([X(l[i]), Y(l[i + 1])]); return o; };
+    const rivers = geo.rivers.map(([n, m, ls]) => { const L2 = ls.map(line).filter(l => inView(...box(l))); return { n, m, L: L2 }; }).filter(r => r.L.length);
+    const lakes = geo.lakes.map(([n, y0, y1, ps]) => ({ n, y0, y1, d: ps.map(line).filter(l => inView(...box(l))).map(l => "M" + l.map(q => q.join(",")).join("L") + "Z").join("") })).filter(l => l.d);
+    return (G[ev.id] = { cells, side, arcD, arcVis, rivers, lakes, k });
+  }
+  const at = (v, t) => Array.isArray(v) ? v.reduce((o, [t0, x]) => t0 <= t + 1e-9 ? x : o, v[0][1]) : v;
+  // 某一年的疆域：选此人所在各卷里涵盖该年的一卷（没有就取最近的），种子点逐条快照推到该年
+  L.terrAt = function (ev, t) {
+    const ts = ev.life.books.map(id => AT.lifeBooks[id] && AT.lifeBooks[id].terr).filter(Boolean);
+    if (!ts.length) return null;
+    const T = ts.find(x => t >= x.range[0] && t <= x.range[1]) || ts.slice().sort((a, b) => Math.min(Math.abs(t - a.range[0]), Math.abs(t - a.range[1])) - Math.min(Math.abs(t - b.range[0]), Math.abs(t - b.range[1])))[0];
+    const tt = Math.max(T.range[0], Math.min(T.range[1], t));
+    const seed = [];
+    T.snaps.forEach(([t0, set], i) => { if (i && t0 > tt + 1e-9) return; for (const [f, idx] of Object.entries(set)) for (const j of idx) seed[j] = f; });
+    return { T, t: tt, of: i => { const j = T.cell[i]; return j < 0 ? null : seed[j] || null; } };
+  };
+  // 底图 SVG 片段（画在地点之下）；t 为公历年（可带小数）。数据未齐返回 null
+  L.basemap = function (ev, t) {
+    if (!ev.life || L.geoNeeds(ev).length || !L.proj(ev)) return null;
+    const g = prep(ev), tr = L.terrAt(ev, t);
+    const fOf = i => tr && !g.cells[i].nb ? tr.of(i) : null;
+    const facs = {};
+    for (const c of g.cells) if (c.vis) { const f = fOf(c.i); if (f && f !== "x") (facs[f] = facs[f] || []).push(c); }
+    const land = g.cells.filter(c => c.vis).map(c => c.d).join("");
+    const color = f => at(tr.T.fac[f] ? tr.T.fac[f][1] : "#999", tr.t) || "#999";
+    const fname = f => { const n = tr.T.fac[f] ? at(tr.T.fac[f][0], tr.t) : f; return String(n || f).split(/[ ·（(]/)[0]; };
+    const fills = Object.entries(facs).map(([f, cs]) => `<path d="${cs.map(c => c.d).join("")}" fill="${color(f)}" class="bm-fac"/>`).join("");
+    // 弧：只有一侧拼块的是海岸（或底图外缘），两侧势力不同的是疆界
+    let coast = "", border = "";
+    g.side.forEach((s, i) => {
+      if (!g.arcVis[i]) return;
+      if (s.length < 2) coast += g.arcD(i);
+      else { const a = fOf(s[0]), b = fOf(s[1]); if (a !== b && (a || b)) border += g.arcD(i); }
+    });
+    const lakes = g.lakes.filter(l => (l.y0 == null || t >= l.y0) && (l.y1 == null || t < l.y1)).map(l => l.d).join("");
+    const rivers = g.rivers.map(r => `<path d="${r.L.map(l => "M" + l.map(q => q.join(",")).join("L")).join("")}" class="bm-rv${r.m ? " m" : ""}"/>`).join("");
+    // 河名：干流取画面内最长一段的中点
+    const rlab = g.rivers.filter(r => r.m && r.n).map(r => {
+      let best = null; for (const l of r.L) { const v = l.filter(([x, y]) => x > 10 && x < 390 && y > 10 && y < 226); if (v.length > 2 && (!best || v.length > best.length)) best = v; }
+      if (!best) return ""; const [x, y] = best[Math.floor(best.length / 2)];
+      return `<text x="${x}" y="${y - 3}" class="bm-rl">${esc(r.n)}</text>`;
+    }).join("");
+    // 势力名：画面内面积较大的，标在其拼块质心的加权平均处
+    const tot = Object.values(facs).flat().reduce((n, c) => n + c.area, 0) || 1;
+    const flab = Object.entries(facs).map(([f, cs]) => {
+      const vs = cs.filter(c => c.c[0] > 0 && c.c[0] < 400 && c.c[1] > 0 && c.c[1] < 236), a = vs.reduce((n, c) => n + c.area, 0);
+      if (!vs.length || a / tot < 0.06) return "";
+      const x = vs.reduce((n, c) => n + c.c[0] * c.area, 0) / a, y = vs.reduce((n, c) => n + c.c[1] * c.area, 0) / a;
+      let lx = Math.max(24, Math.min(376, x)), ly = Math.max(14, Math.min(226, y));
+      // 避开地点的圆点与名字
+      for (let n = 0; n < 6 && Object.values(ev.places).some(([px, py]) => Math.abs(px + 18 - lx) < 40 && Math.abs(py - ly) < 14); n++) ly += ly > 200 ? -16 : 16;
+      return `<text x="${lx.toFixed(0)}" y="${ly.toFixed(0)}" class="bm-fl" fill="${color(f)}">${esc(fname(f))}</text>`;
+    }).join("");
+    return `<rect x="-20" y="-20" width="440" height="276" class="bm-sea"/><path d="${land}" class="bm-land"/>${fills}<path d="${lakes}" class="bm-lake"/>${rivers}<path d="${border}" class="bm-border"/><path d="${coast}" class="bm-coast"/>${flab}${rlab}`;
+  };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   // 注册：时代放进 AT.eras，没有人物卡的人补一张最简的（身份以开局的 roles 为准）
   L.register = function (era) {

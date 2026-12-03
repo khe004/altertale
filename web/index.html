@@ -26,6 +26,7 @@
   --lu: #6E5A86;
   --mount: #9A9384;
   --mount-fill: #D9D4C7;
+  --sea: #D6E0E4; --land: #F1EFE7; --land-line: #E2DED2; --coast: #8FA3AD; --river-ink: #5E7F98; --fac-op: 0.22;
   --font-display: "Ma Shan Zheng", "STKaiti", "KaiTi", serif;
   --font-body: "Noto Serif SC", "Songti SC", "SimSun", serif;
   --font-ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -34,13 +35,13 @@
   :root:not([data-theme="light"]) {
     --paper: #121820; --panel: #18202A; --ink: #DADDD6; --muted: #8C96A2; --line: #2B3540;
     --indigo: #93B2D6; --indigo-soft: #223246; --seal: #D4695E; --river: #35506A; --road: #C29A6A;
-    --shu: #6FB07E; --wu: #DB7B6C; --wei: #7EA2D8; --war: #D2AE55; --zhang: #C49A62; --lu: #A592C2; --mount: #6E6A60; --mount-fill: #2A2E33; color-scheme: dark;
+    --shu: #6FB07E; --wu: #DB7B6C; --wei: #7EA2D8; --war: #D2AE55; --zhang: #C49A62; --lu: #A592C2; --mount: #6E6A60; --mount-fill: #2A2E33; --sea: #0F151C; --land: #1E252D; --land-line: #262E37; --coast: #4A5C6A; --river-ink: #6F8FAA; --fac-op: 0.12; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --paper: #121820; --panel: #18202A; --ink: #DADDD6; --muted: #8C96A2; --line: #2B3540;
   --indigo: #93B2D6; --indigo-soft: #223246; --seal: #D4695E; --river: #35506A; --road: #C29A6A;
-  --shu: #6FB07E; --wu: #DB7B6C; --wei: #7EA2D8; --war: #D2AE55; --zhang: #C49A62; --lu: #A592C2; --mount: #6E6A60; --mount-fill: #2A2E33; color-scheme: dark;
+  --shu: #6FB07E; --wu: #DB7B6C; --wei: #7EA2D8; --war: #D2AE55; --zhang: #C49A62; --lu: #A592C2; --mount: #6E6A60; --mount-fill: #2A2E33; --sea: #0F151C; --land: #1E252D; --land-line: #262E37; --coast: #4A5C6A; --river-ink: #6F8FAA; --fac-op: 0.12; color-scheme: dark;
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body { min-height: 100%; }
@@ -236,6 +237,12 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 .situ > section { break-inside: avoid; margin: 0 0 1.1rem; }
 .situ h3 { font-weight: 500; font-size: 0.72rem; letter-spacing: 0.16em; color: var(--muted); margin: 0 0 0.4rem; }
 .map svg { width: 100%; height: auto; display: block; background: var(--panel); border-radius: 4px; }
+.bm-sea { fill: var(--sea); } .bm-land { fill: var(--land); stroke: var(--land-line); stroke-width: 0.3; }
+.bm-fac { fill-opacity: var(--fac-op); stroke: none; } .bm-lake { fill: var(--sea); stroke: var(--river); stroke-width: 0.5; }
+.bm-rv { fill: none; stroke: var(--river); stroke-width: 0.6; opacity: 0.7; stroke-linecap: round; stroke-linejoin: round; } .bm-rv.m { stroke-width: 1.4; opacity: 1; }
+.bm-border { fill: none; stroke: var(--muted); stroke-width: 0.9; stroke-dasharray: 3 2; opacity: 0.8; } .bm-coast { fill: none; stroke: var(--coast); stroke-width: 0.8; stroke-linejoin: round; }
+.bm-fl { font-family: var(--font-display); font-size: 13px; text-anchor: middle; opacity: 0.75; paint-order: stroke; stroke: var(--land); stroke-width: 2.5px; }
+.bm-rl { font-size: 8px; fill: var(--river-ink); text-anchor: middle; font-style: italic; }
 .legend { display: flex; gap: 0.75rem; flex-wrap: wrap; font-size: 0.75rem; color: var(--muted); margin-top: 0.35rem; }
 .legend i { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.25rem; vertical-align: 0; }
 .gauges { display: grid; gap: 0.45rem; }
@@ -1293,7 +1300,7 @@ function renderPersonaPanel(st) {
     ${(st.goods || []).length ? `<section><h3>随身之物</h3><dl class="figures">${st.goods.map(r => `<div class="fig"><dt>${esc(r.name)}</dt><dd>${esc(r.note)}</dd></div>`).join("")}</dl></section>` : ""}
     <section><h3>人情与誓约</h3><ul class="intel">${(st.bonds || []).map(b => `<li><b>${esc(b.with)}</b>　${esc(b.what)}${b.since ? `<span class="eta">（${esc(b.since)}）</span>` : ""}</li>`).join("")}${(st.vows || []).map(v => `<li>「${esc(v.what)}」<span class="eta">${esc(v.status)}</span></li>`).join("")}</ul></section>
     <section><h3>${esc(P)}所知</h3><ul class="intel">${known.map(f => `<li>${esc(f.what)}<span class="eta">　${esc(f.how)}</span></li>`).join("") || (st.intel || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>
-    <section class="map"><h3>${esc(ev.mapTitle)}</h3>${renderMap(st.places, ev, E.atlas(game).path)}
+    <section class="map"><h3>${esc(ev.mapTitle)}</h3>${renderMap(st.places, ev, E.atlas(game).path, st.date)}
       <div class="legend">${Object.entries(factions()).map(([k, v]) => `<span><i style="background:var(${v})"></i>${esc((ev.factionNames || {})[k] || k)}</span>`).join("")}</div></section>
     <section><h3>大势</h3><div class="gauges">${Object.entries(ev.gauges).map(([k, v]) => gauge(k, v[0])).join("")}</div></section>
     <section><h3>人物</h3><dl class="figures">${(st.figures || []).map(f => `<div class="fig ${f.where === "已故" ? "dead" : ""}"><dt>${esc(f.name)}</dt><dd><b>${esc(f.where)}</b>　${esc(f.note)}</dd></div>`).join("")}</dl></section>
@@ -1331,7 +1338,14 @@ function renderPanel(st) {
 }
 
 // ev：画哪个时代的地图（世界图谱看历代时用）；path：玩家走过的地名，画成一条朱线
-function renderMap(places, ev = era(), path = []) {
+function renderMap(places, ev = era(), path = [], date = "") {
+  // 随机一生：底图（海陆、当时疆域、河湖）；数据没载入就先画点，载入后重画
+  let base = "";
+  if (ev.life && AT.life) {
+    const need = AT.life.geoNeeds(ev);
+    if (need.length) lifeGeoLoad(need);
+    else { const d = E.parseDate(date, E.yearOf(date)); base = AT.life.basemap(ev, d == null ? ((ev.canonEvents[0] || {}).year || 0) : 219 + d / 360) || ""; }
+  }
   const fac = ev.factions || { "刘": "--shu", "孙": "--wu", "曹": "--wei", "争": "--war" };
   const peaks = ev.mountains.map(([name, pts, [lx, ly, anchor]]) => pts.map(([x, y]) =>
     `<path d="M${x - 7},${y} L${x},${y - 9} L${x + 7},${y} Z" fill="var(--mount-fill)" stroke="var(--mount)" stroke-width="1" stroke-linejoin="round"/>`).join("") +
@@ -1344,6 +1358,7 @@ function renderMap(places, ev = era(), path = []) {
       <text x="${right ? x - 9 : x + 9}" y="${y + 4}" font-size="11" fill="var(--ink)" text-anchor="${right ? "end" : "start"}">${name}</text></g>`;
   }).join("");
   return `<svg viewBox="0 0 400 236" role="img" aria-label="${esc(ev.mapTitle)}图">
+    ${base}
     ${ev.rivers.map(r => `<path d="${r.d}" fill="none" stroke="var(--river)" stroke-width="${r.width}" stroke-linecap="round"/><text x="${r.label[1]}" y="${r.label[2]}" font-size="9" fill="var(--muted)">${r.label[0]}</text>`).join("")}
     ${(ev.roads || []).map(r => `<path d="${r.d}" fill="none" stroke="var(--road)" stroke-width="1.4" stroke-dasharray="4 3" stroke-linecap="round"/><text x="${r.label[1]}" y="${r.label[2]}" font-size="8.5" fill="var(--road)">${r.label[0]}</text>`).join("")}
     ${peaks}
@@ -1383,6 +1398,13 @@ async function startLife() {
 function bindLifeCard() {
   const b = $("#lifeStart"); if (b) b.onclick = startLife;
   const x = $("#lifeStop"); if (x) x.onclick = () => ctl && ctl.abort();
+}
+let lifeGeoWait = null;
+function lifeGeoLoad(ids) {
+  if (lifeGeoWait) return;
+  lifeGeoWait = Promise.all(ids.map(id => id === "geo" ? new Promise((ok, no) => {
+    const s = document.createElement("script"); s.src = "data/lives/geo.js"; s.onload = ok; s.onerror = no; document.head.appendChild(s);
+  }) : lifeLoad(id))).then(() => { lifeGeoWait = null; if (game) render(); }, () => { lifeGeoWait = null; });
 }
 const lifeLoad = id => AT.lifeBooks[id] ? Promise.resolve() : new Promise((ok, no) => {
   const s = document.createElement("script");
@@ -1594,7 +1616,7 @@ function renderAtlas() {
         ${s.events.length ? `<ul>${s.events.map(e => `<li class="${e.dark ? "dark" : ""}"><span class="rp-m">${esc(e.date)}</span> ${esc(e.who)}${e.where ? `（${esc(e.where)}）` : ""}${esc(e.what)}${e.result ? `，${esc(e.result)}` : ""}${e.dark ? " <em>暗</em>" : ""}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ol></div></div>
       <p class="at-note">本局只列当时已经知道的事${a.done ? "；本时代已终局，暗中的事也一并列出" : ""}。</p>`;
   } else if (atlasTab === "map") {
-    body = `<div class="at-map"><div class="map">${renderMap(t.state.places || {}, ev, a.path)}
+    body = `<div class="at-map"><div class="map">${renderMap(t.state.places || {}, ev, a.path, t.state.date)}
         <div class="legend">${Object.entries(ev.factions || { "刘": "--shu", "孙": "--wu", "曹": "--wei", "争": "--war" }).map(([k, v]) => `<span><i style="background:var(${v})"></i>${esc((ev.factionNames || {})[k] || k)}</span>`).join("")}<span><i style="background:var(--seal);border-radius:0;height:2px"></i>${esc(ev.player)}走过的路</span></div></div>
       <div class="at-side"><h3>${esc(ev.mapTitle || ev.name)}</h3>
         <p class="k">${esc(t.state.date || "")}</p>

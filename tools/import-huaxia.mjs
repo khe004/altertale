@@ -3,10 +3,12 @@
 // 再跑：node tools/import-huaxia.mjs [huaxia_map 目录，默认 ../huaxia_map]
 // 产出（入库）：
 //   web/data/lives/index.js      抽签池：每人一行，开局页一次载入
-//   web/data/lives/<卷>.js       分卷包：该卷全部事件与人物，抽中谁才载入谁所在的卷
+//   web/data/lives/<卷>.js       分卷包：该卷全部事件与人物，以及该卷的疆域（各拼块归哪个种子点、种子点随时间归哪方）
+//   web/data/lives/geo.js        底图：今地级区拼块（华夏舆图 basemaps/china，按拓扑简化）、河流、湖泊
 // 数据出处：华夏舆图，CC BY-SA 4.0。
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,6 +45,86 @@ const lifeOf = p => {
   }
   return out.sort((a, b) => a.year - b.year || a.month - b.month);
 };
+
+
+// ---------- 底图与疆域 ----------
+// 拼块：华夏舆图的今地级区（units，及周边陆地 nb）。多块的地级区拆开，各自归入最近的种子点（与华夏舆图引擎相同）
+const TOPO = JSON.parse(readFileSync(join(HX, 'basemaps', 'china', 'units.topo.json'), 'utf8'));
+const GEO = JSON.parse(readFileSync(join(HX, 'basemaps', 'china', 'geo.json'), 'utf8'));
+const TERR = JSON.parse(readFileSync(join(DATA, 'territory.json'), 'utf8')).books;
+const [sx, sy] = TOPO.transform.scale, [tx, ty] = TOPO.transform.translate;
+const rawArcs = TOPO.arcs.map(a => { let x = 0, y = 0; return a.map(([dx, dy]) => { x += dx; y += dy; return [x * sx + tx, y * sy + ty]; }); });
+// 道格拉斯-普克简化，端点不动，拓扑因而不破
+const TOL = 0.025;
+function dp(pts) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const st = [[0, pts.length - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let md = 0, mi = -1;
+    const [x1, y1] = pts[a], [x2, y2] = pts[b], L = Math.hypot(x2 - x1, y2 - y1) || 1e-9;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((x2 - x1) * (y1 - pts[i][1]) - (x1 - pts[i][0]) * (y2 - y1)) / L; if (d > md) { md = d; mi = i; } }
+    if (md > TOL) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+// 闭合的弧（岛屿一圈）首尾同点，直接简化会塌成一点：从离起点最远处劈成两半各自简化
+const dpRing = pts => {
+  const [x0, y0] = pts[0], [xn, yn] = pts[pts.length - 1];
+  if (pts.length < 4 || x0 !== xn || y0 !== yn) return dp(pts);
+  let m = 1, md = 0; pts.forEach(([x, y], i) => { const d = Math.hypot(x - x0, y - y0); if (d > md) { md = d; m = i; } });
+  return [...dp(pts.slice(0, m + 1)), ...dp(pts.slice(m)).slice(1)];
+};
+const q = v => Math.round(v * 100);
+const arcsAll = rawArcs.map(a => dpRing(a).flatMap(([x, y]) => [q(x), q(y)]));
+const ringPts = ring => ring.flatMap((i, n) => { const a = i < 0 ? rawArcs[~i].slice().reverse() : rawArcs[i]; return n ? a.slice(1) : a; });
+const cellsOf = (obj, nb) => obj.geometries.flatMap(g => {
+  if (!g.arcs) return [];
+  const polys = g.type === 'Polygon' ? [g.arcs] : g.properties.w ? [g.arcs.flat()] : g.arcs;
+  return polys.map(rings => ({ n: g.properties.n, p: g.properties.p || '', nb, rings }));
+});
+const cells0 = [...cellsOf(TOPO.objects.units, 0), ...cellsOf(TOPO.objects.nb, 1)];
+// 质心（经度乘 cos 纬度，平面近似）
+for (const c of cells0) {
+  let A = 0, X = 0, Y = 0;
+  for (const r of c.rings.slice(0, 1)) { const P = ringPts(r); for (let i = 0; i < P.length - 1; i++) { const [x1, y1] = P[i], [x2, y2] = P[i + 1], f = x1 * y2 - x2 * y1; A += f; X += (x1 + x2) * f; Y += (y1 + y2) * f; } }
+  c.c = A ? [X / 3 / A, Y / 3 / A] : ringPts(c.rings[0])[0];
+  c.area = Math.abs(A / 2);
+}
+// 远处的周边陆地（非洲、澳洲等）用不上：只留质心在东亚一带的；弧随之重编号
+const cells = cells0.filter(c => !c.nb || (c.c[0] > 60 && c.c[0] < 150 && c.c[1] > 0 && c.c[1] < 62));
+const used = [...new Set(cells.flatMap(c => c.rings.flat().map(i => i < 0 ? ~i : i)))].sort((a, b) => a - b);
+const reArc = new Map(used.map((a, k) => [a, k]));
+for (const c of cells) c.rings = c.rings.map(r => r.map(i => i < 0 ? ~reArc.get(~i) : reArc.get(i)));
+const arcs = used.map(i => arcsAll[i]);
+const BOOKSRC = id => vm.runInNewContext(readFileSync(join(HX, 'books', id, 'book.js'), 'utf8') + ';({ B: BOOK, O: typeof UNIT_OVERRIDES !== "undefined" ? UNIT_OVERRIDES : {} })', { console });
+// 一卷的疆域：cell[i] 为拼块 i 归属的种子点（-1 不上色），fac 为势力 {键: [名称, 颜色]}（名称、颜色可随时间变：[[年, 值]…]），
+// snaps 为 [[年(带小数), {势力键: [种子点…]}]…]，首条为全量
+function terrOf(id) {
+  const T = TERR.find(b => b.id === id); if (!T) return null;
+  const { B, O } = BOOKSRC(id), SC = B.scope || {};
+  const byName = new Map(T.seeds.map((s, i) => [s[1], i]));
+  const inScope = c => {
+    if (c.nb) return false;
+    if ((SC.provinces || []).includes(c.p)) return true;
+    if ((SC.partial || {})[c.p]) return SC.partial[c.p].includes(c.n);
+    if ((SC.minLat || {})[c.p] != null) return c.c[1] >= SC.minLat[c.p];
+    return false;
+  };
+  const cell = cells.map(c => {
+    if (!inScope(c)) return -1;
+    if (O[c.n] != null && byName.has(O[c.n])) return byName.get(O[c.n]);
+    let j = -1, bd = Infinity;
+    T.seeds.forEach((s, i) => { const dx = (s[2] - c.c[0]) * Math.cos(c.c[1] * Math.PI / 180), dy = s[3] - c.c[1], d = dx * dx + dy * dy; if (d < bd) { bd = d; j = i; } });
+    return T.seeds[j][0] === 'x' ? -1 : j;
+  });
+  const fac = Object.fromEntries(Object.entries(T.factions).map(([k, f]) => [k, [f.name, f.color]]));
+  return { range: T.range, cell, fac, snaps: T.snapshots.map(s => [+(s.y + (s.mo - 1) / 12).toFixed(3), s.set]) };
+}
+const rivers = GEO.rv.features.map(f => [f.properties.n || '', f.properties.m ? 1 : 0,
+  (f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates).map(l => dp(l).flatMap(([x, y]) => [q(x), q(y)])).filter(l => l.length >= 4)]);
+const lakes = GEO.lk.features.filter(f => f.geometry).map(f => [f.properties.n || '', f.properties.y0 ?? null, f.properties.y1 ?? null,
+  (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).map(p => dpRing(p[0]).flatMap(([x, y]) => [q(x), q(y)])).filter(l => l.length >= 8)]);
 
 const pool = [];
 const needBooks = new Set();
@@ -85,10 +167,17 @@ for (const id of needBooks) {
     const v = p.volumes.find(v => v.book === id);
     if (v) ps[p.name] = [p.zi, p.life, p.bio, v.faction];
   }
-  const s = head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify(id)}] = ` + JSON.stringify({ events: evs, people: ps }) + '; })(globalThis.AT = globalThis.AT || {});\n';
+  const s = head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify(id)}] = ` + JSON.stringify({ events: evs, people: ps, terr: terrOf(id) }) + '; })(globalThis.AT = globalThis.AT || {});\n';
   bytes += Buffer.byteLength(s);
   writeFileSync(join(OUT, id + '.js'), s);
 }
+// 底图：arcs 为简化后的弧（经纬度 ×100 取整，[x0,y0,x1,y1…]）；cells 为 [名, 省, 周边陆地?, 质心经, 质心纬, [[弧序号…]…]]（负数 ~i 为反向）
+const geoS = head + '(function (AT) {\n  AT.lifeGeo = ' + JSON.stringify({
+  source: '华夏舆图 basemaps/china（DataV、geoBoundaries、Natural Earth、OpenStreetMap）',
+  arcs, cells: cells.map(c => [c.n, c.p, c.nb, +c.c[0].toFixed(2), +c.c[1].toFixed(2), c.rings]), rivers, lakes
+}) + ';\n})(globalThis.AT = globalThis.AT || {});\n';
+writeFileSync(join(OUT, 'geo.js'), geoS);
+console.log(`底图 geo.js ${(Buffer.byteLength(geoS) / 1024).toFixed(0)} KB（${cells.length} 拼块、${arcs.reduce((n, a) => n + a.length / 2, 0)} 点）`);
 const idx = Buffer.byteLength(readFileSync(join(OUT, 'index.js')));
 console.log(`抽签池 ${pool.length} 人（亲历≥${MIN_EVENTS}，止于 ${LAST_YEAR} 年）· index.js ${(idx / 1024).toFixed(0)} KB · 分卷 ${needBooks.size} 个共 ${(bytes / 1048576).toFixed(1)} MB`);
 const byEra = eras.map((e, i) => `${e} ${pool.filter(p => p[3] === i).length}`).join('、');
