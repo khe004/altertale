@@ -1168,6 +1168,7 @@ function renderChoices(st) {
 
 // 原著轨的提示：照 ★ 走故事按演义展开；偏离之后标明从第几回起改写
 function renderTrack() {
+  if (E.railBeat(game) && E.railBeat(game).invented) return `<p class="track">★ 为演绎的做法：史书没写这一段，是据时势与同僚经历补出的；照此走或另作决断都不违背史书。</p>`;
   if (E.railBeat(game)) return era().basis === "history" ? `<p class="track">★ 为史书中的做法。照此走，一生照史书展开；一旦另作决断，历史就此改写。</p>` : `<p class="track">★ 为演义中的做法。照此走，故事按演义展开；一旦另作决断，历史就此改写。</p>`;
   if (game.railOff) return `<p class="track">第${cn(game.railOff)}回起，你已改写历史。</p>`;
   return "";
@@ -1388,7 +1389,7 @@ async function startLife() {
   const M = L.material(p), prompt = L.buildCompilePrompt(M), t0 = Date.now();
   lifePick.compiling = true; lifePick.error = ""; lifePick.t0 = t0; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
   syncAwake(true);
-  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, at: t0 })); } catch (e) {}
+  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, thin: p.n < AT.life.THIN, at: t0 })); } catch (e) {}
   const tick = setInterval(() => lifeProgress(lifePick.text || ""), 1000);
   ctl = new AbortController();
   try {
@@ -1419,7 +1420,8 @@ async function lifeResume() {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(LIFE_PENDING) || "null"); localStorage.removeItem(LIFE_PENDING); } catch (e) {}
   if (!d || lifePick.who || Date.now() - d.at > 864e5) return;
-  const r = AT.lives.people.find(r => r[0] === d.name && r[4].join() === d.books.join());
+  if (d.thin && !AT.lives.pilot) try { await lifeScript("pilot"); } catch (e) { return; }
+  const r = [...AT.lives.people, ...(AT.lives.pilot || [])].find(r => r[0] === d.name && r[4].join() === d.books.join());
   if (!r) return;
   const p = AT.life.person(r);
   Object.assign(lifePick, { who: p, loading: true, error: "" });
@@ -1436,12 +1438,11 @@ function bindLifeCard() {
   const b = $("#lifeStart"); if (b) b.onclick = startLife;
   const x = $("#lifeStop"); if (x) x.onclick = () => ctl && ctl.abort();
 }
+const lifeScript = name => new Promise((ok, no) => { const s = document.createElement("script"); s.src = `data/lives/${name}.js`; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
 let lifeGeoWait = null;
 function lifeGeoLoad(ids) {
   if (lifeGeoWait) return;
-  lifeGeoWait = Promise.all(ids.map(id => id === "geo" ? new Promise((ok, no) => {
-    const s = document.createElement("script"); s.src = "data/lives/geo.js"; s.onload = ok; s.onerror = no; document.head.appendChild(s);
-  }) : lifeLoad(id))).then(() => { lifeGeoWait = null; if (game) render(); }, () => { lifeGeoWait = null; });
+  lifeGeoWait = Promise.all(ids.map(id => id === "geo" ? lifeScript("geo") : lifeLoad(id))).then(() => { lifeGeoWait = null; if (game) render(); }, () => { lifeGeoWait = null; });
 }
 const lifeLoad = id => AT.lifeBooks[id] ? Promise.resolve() : new Promise((ok, no) => {
   const s = document.createElement("script");
@@ -1464,7 +1465,7 @@ function renderLifeCard() {
     <p class="rp-m">见于华夏舆图 ${vols.map(b => `卷${cn(b[5])}《${esc(b[1])}》`).join("、")}；亲历大事 ${evs.length} 件（${Object.entries(by).map(([k, n]) => `${KN[k] || k} ${n}`).join("、")}），${esc(L.year(evs[0].y))}至${esc(L.year(evs[evs.length - 1].y))}。常相交集的人：${co.map(([n, c]) => `${esc(n)}（${c}）`).join("、")}。</p>
     <details class="events"><summary>史书里的一生 · ${evs.length} 件（会剧透结局）</summary><ul>${evs.map(e => `<li><span class="when">${esc(L.year(e.y))}${e.mo ? e.mo + " 月" : ""}${e.cal ? ` · ${esc(e.cal.split(" · ")[0])}` : ""}</span><b>${esc(e.t)}</b>（${esc(e.p)}${e.m ? "，" + esc(e.m) : ""}）<div class="life-ev">${esc(L.plain(e.d))}</div></li>`).join("")}</ul></details>
     ${lifePick.compiling ? `<p class="writing"><span>正在编纂这一生：理出关键节点、人物与开局（约一两分钟，期间屏幕保持常亮）<span class="dots"></span><br><span id="lifeProg" class="rp-m"></span></span><button class="ui-btn" id="lifeStop" type="button">不编了</button></p>`
-      : `<p><button class="primary" id="lifeStart" type="button" ${llm ? "" : "disabled"}>以此人开局</button> ${llm ? `<span class="rp-m">先调一次模型编纂这一生，然后从第一件大事之前开始。</span>` : `<span class="rp-m">要先接上模型：在 claude.ai 里打开，或在「存档与设置」里填 Key。</span>`}</p>`}
+      : `<p><button class="primary" id="lifeStart" type="button" ${llm ? "" : "disabled"}>以此人开局</button> ${llm ? `<span class="rp-m">先调一次模型编纂这一生，然后从第一件大事之前开始。${p.n < AT.life.THIN ? `此人史料稀少（试点）：只有 ${p.n} 件史实，其余经历由编纂据时势与同僚经历演绎，原著轨上会标明「演绎」。` : ""}</span>` : `<span class="rp-m">要先接上模型：在 claude.ai 里打开，或在「存档与设置」里填 Key。</span>`}</p>`}
   </div>`;
 }
 
@@ -1724,7 +1725,11 @@ function bindIntro() {
     const count = () => { $("#lifeCount").textContent = `可抽 ${AT.life.pool(lifePick).length} 人`; };
     count(); bindLifeCard();
     $("#lifeEra").onchange = e => { lifePick.era = e.target.value; count(); };
-    $("#lifeSize").onchange = e => { lifePick.size = e.target.value; count(); };
+    $("#lifeSize").onchange = async e => {
+      lifePick.size = e.target.value;
+      if (lifePick.size === "pilot" && !AT.lives.pilot) { $("#lifeCount").textContent = "载入中…"; try { await lifeScript("pilot"); } catch (x) { $("#lifeCount").textContent = "试点名单没载入"; return; } }
+      count();
+    };
     $("#lifeRole").onchange = e => { lifePick.role = e.target.value; count(); };
     $("#lifeRoll").onclick = async () => {
       const p = AT.life.pick(lifePick, Math.random, lifePick.who && lifePick.who.name);

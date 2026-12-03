@@ -27,6 +27,7 @@ const E = AT.engine;
 let ERA = arg("era", "jingzhou");
 // 随机一生：--life 人名 先编纂再开局（--life-from 编纂结果.json 复用上次的编纂，不再花钱）
 require(path.join(ROOT, "web", "data", "lives", "index.js"));
+require(path.join(ROOT, "web", "data", "lives", "pilot.js"));
 require(path.join(ROOT, "web", "life.js"));
 
 // Model, effort and token usage per role, filled from the CLI's JSON result.
@@ -267,7 +268,7 @@ function summarize(r) {
 
 async function compileLife(name) {
   const L = AT.life, p = L.find(name);
-  if (!p) throw new Error(`抽签池里没有 ${name}`);
+  if (!p) throw new Error(`抽签池与试点池里都没有 ${name}`);
   for (const id of p.books) require(path.join(ROOT, "web", "data", "lives", id + ".js"));
   const M = L.material(p), file = path.join(OUT, `life-${name}-compile.json`);
   let C;

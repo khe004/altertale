@@ -18,6 +18,7 @@ const OUT = join(ROOT, 'web', 'data', 'lives');
 
 // 抽签池的门槛
 const MIN_EVENTS = 5;          // 在世亲历的事件至少几件
+const PILOT_MIN = 2;           // 试点池：史料稀少的人，亲历 2～4 件，编纂时允许演绎细节（单独成池，成熟后再并入）
 const SKIP_BOOKS = ['shanggu']; // 上古传说
 const LAST_YEAR = 1911;        // 辛亥以后的事件不算在内：最后一件亲历之事晚于此年的人不入池
 
@@ -146,21 +147,22 @@ const RULERS = new Set(`郑庄公 齐桓公 晋献公 楚成王 秦穆公 晋文
 const CONSORTS = new Set(`吕后 窦太后 王政君 窦皇后 邓绥 窦妙 贾南风 冯太后 胡太后 韦皇后 杨贵妃 述律平 萧绰 刘娥 曹皇后 高太后 孟皇后 乃马真后 谢太后 答己 郑贵妃 慈禧太后`.split(/\s+/));
 const roleOf = (name, era) => RULERS.has(name) || RULERS.has(`${name}@${era}`) ? 1 : CONSORTS.has(name) ? 2 : 0;
 
-const pool = [];
+const pool = [], pilot = [];
 const needBooks = new Set();
 for (const p of people) {
   const vols = p.volumes.map(v => v.book).filter(b => !SKIP_BOOKS.includes(b));
   if (!vols.length) continue;
   const life = lifeOf(p);
-  if (life.length < MIN_EVENTS) continue;
+  if (life.length < PILOT_MIN) continue;
   const first = life[0].year, last = life[life.length - 1].year;
   if (last > LAST_YEAR) continue;
   const era = books.find(b => b[0] === p.volumes[0].book)[2];
   const blurb = p.bio.replace(/\*\*([^*|]*\|)?([^*]*)\*\*/g, '“$2”').slice(0, 70);
-  pool.push([p.name, p.zi, p.life, eras.indexOf(era), p.volumes.map(v => v.book), life.length, first, last, blurb, roleOf(p.name, era)]);
+  (life.length < MIN_EVENTS ? pilot : pool).push([p.name, p.zi, p.life, eras.indexOf(era), p.volumes.map(v => v.book), life.length, first, last, blurb, roleOf(p.name, era)]);
   p.volumes.forEach(v => needBooks.add(v.book));
 }
 pool.sort((a, b) => a[6] - b[6] || a[0].localeCompare(b[0], 'zh'));
+pilot.sort((a, b) => a[6] - b[6] || a[0].localeCompare(b[0], 'zh'));
 
 mkdirSync(OUT, { recursive: true });
 for (const f of readdirSync(OUT)) if (f.endsWith('.js')) unlinkSync(join(OUT, f));
@@ -169,13 +171,16 @@ const head = '// 由 tools/import-huaxia.mjs 从华夏舆图（khe004/huaxia_map
 writeFileSync(join(OUT, 'index.js'), head +
   '(function (AT) {\n  AT.lives = ' + JSON.stringify({
     source: '华夏舆图', license: 'CC BY-SA 4.0', url: 'https://khe004.github.io/huaxia_map/',
-    rule: { minEvents: MIN_EVENTS, lastYear: LAST_YEAR, skip: SKIP_BOOKS },
+    rule: { minEvents: MIN_EVENTS, pilotMin: PILOT_MIN, lastYear: LAST_YEAR, skip: SKIP_BOOKS },
     eras,
     // 卷：[id, 卷名, 时代, 年份, 概要, 卷次]
     books: books.filter(b => needBooks.has(b[0])),
     // 人：[名, 字, 生卒, 时代序号, 所在各卷, 亲历事件数, 首事年, 末事年, 简介开头, 身份（0 臣将文士 1 君主 2 后妃）]
     people: pool
   }) + ';\n  AT.lifeBooks = AT.lifeBooks || {};\n})(globalThis.AT = globalThis.AT || {});\n');
+// 试点池（史料稀少）：同样的行格式，选「史料稀少」时才载入
+writeFileSync(join(OUT, 'pilot.js'), head + '(function (AT) { (AT.lives = AT.lives || {}).pilot = ' + JSON.stringify(pilot) + '; })(globalThis.AT = globalThis.AT || {});\n');
+console.log(`试点池 ${pilot.length} 人（亲历 ${PILOT_MIN}～${MIN_EVENTS - 1} 件）· pilot.js ${(Buffer.byteLength(readFileSync(join(OUT, 'pilot.js'))) / 1024).toFixed(0)} KB`);
 
 // 分卷包。事件：[年, 月, 原书纪年, 标题, 类别, 地名, 今地, 经度, 纬度, 人物, 身后, 出处, 正文]；人物：{名: [字, 生卒, 简介, 势力]}
 const bio = new Map(people.map(p => [p.name + '\u0001' + p.volumes.map(v => v.book).join(','), p]));
