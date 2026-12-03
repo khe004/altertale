@@ -198,6 +198,13 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 .canon .st { font-family: var(--font-ui); font-size: 0.75rem; border-radius: 2px; padding: 0 0.35rem; border: 1px solid currentColor; white-space: nowrap; }
 .st.same { color: var(--muted); } .st.bent { color: var(--war); } .st.gone { color: var(--shu); } .st.none { color: var(--line); }
 .era-pick { margin-top: 1.75rem; }
+.era-pick.first, .home-pane > .era-pick:first-child { margin-top: 0.5rem; }
+.home-tabs { margin: 0.5rem 0 1.25rem; }
+.home-tabs button { font-size: 1rem; padding: 0.5rem 0.9rem; }
+.sub-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.5rem; }
+.sub-tabs button { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 0.3rem 0.85rem; font-size: 0.85rem; color: var(--muted); }
+.sub-tabs button[aria-selected="true"] { border-color: var(--indigo); color: var(--indigo); background: var(--panel); }
+.home-pane[hidden] { display: none; }
 .era-pick h2 { font-family: var(--font-display); font-weight: 400; font-size: 1.9rem; color: var(--indigo); margin: 0; display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
 .era-pick h2 small { font-family: var(--font-ui); font-size: 0.75rem; color: var(--muted); }
 .era-no { font-family: var(--font-ui); font-size: 0.72rem; letter-spacing: 0.14em; color: var(--seal); }
@@ -1365,12 +1372,28 @@ function renderLifeCard() {
   </div>`;
 }
 
+// 开局页分标签：蜀汉篇（刘备、孔明、幻想开局）、人物剧本、随机一生、存档与设置。切换只改显隐，不重画（抽到的人还在）
+const HOME_TABS = [["shu", "蜀汉篇"], ["persona", "人物剧本"], ["life", "随机一生"], ["save", "存档与设置"]];
+const SHU_TABS = [["liu", "刘备 · 时代一至四"], ["kong", "孔明 · 时代五至八"], ["fantasy", "幻想开局"]];
+const homeKey = "altertale-home-tab";
+const homePick = (() => { try { return JSON.parse(localStorage.getItem(homeKey)) || {}; } catch (e) { return {}; } })();
+if (!HOME_TABS.some(([k]) => k === homePick.tab)) homePick.tab = "shu";
+if (!SHU_TABS.some(([k]) => k === homePick.sub)) homePick.sub = "liu";
+const tabBar = (cls, tabs, cur, attr) => `<div class="${cls}" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" ${attr}="${k}" aria-selected="${cur === k}">${l}</button>`).join("")}</div>`;
+
 function renderIntro() {
   const saved = load();
+  const pane = (k, cur, html, attr = "data-pane") => `<div class="home-pane" ${attr}="${k}"${cur === k ? "" : " hidden"}>${html}</div>`;
   return `<div class="intro story">
     <h1>天命未定</h1>
-    <p class="tag">改变一个选择，让故事重新演化。你是蜀汉的主事者：先是刘备，白帝托孤之后是孔明。</p>
-    ${CANON_ORDER.map((id, n) => {
+    <p class="tag">改变一个选择，让故事重新演化。</p>
+    ${saved && saved.chapters ? `<p><button class="ui-btn" id="resumeBtn" type="button">继续上次的故事（${esc(E.era(saved).name)} · 起于「${esc(E.startOf(saved).label)}」，已到第${cn(saved.chapters.length)}回）</button> <button class="ui-btn" id="exportSavedBtn" type="button">导出这一局</button></p>` : ""}
+    ${tabBar("at-tabs home-tabs", HOME_TABS, homePick.tab, "data-home")}
+    ${pane("shu", homePick.tab, `
+      <p class="tag">你是蜀汉的主事者：先是刘备，白帝托孤之后是孔明。</p>
+      ${tabBar("sub-tabs", SHU_TABS, homePick.sub, "data-sub")}
+      ${pane("liu", homePick.sub, `
+    ${CANON_ORDER.slice(0, 4).map((id, n) => {
       const ev = AT.eras[id];
       return `<section class="era-pick">
         <h2><span class="era-no">时代${cn(n + 1)}</span>${esc(ev.name)}<small>${esc(ev.ref)}</small></h2>
@@ -1380,14 +1403,34 @@ function renderIntro() {
           ${Object.entries(ev.starts).filter(([, o]) => o.rails).map(([k, o]) => `<button class="start-card" type="button" data-era="${id}" data-start="${k}"><span class="k">原著开局</span><strong>${esc(o.label)}</strong><span>${esc(o.blurb)}</span></button>`).join("")}
         </div>
       </section>`;
-    }).join("")}
-    ${PERSONA_ORDER.map(id => { const ev = AT.eras[id]; return `<section class="era-pick">
+    }).join("")}`, "data-subpane")}
+      ${pane("kong", homePick.sub, `
+    ${CANON_ORDER.slice(4).map((id, n0) => { const n = n0 + 4;
+      const ev = AT.eras[id];
+      return `<section class="era-pick">
+        <h2><span class="era-no">时代${cn(n + 1)}</span>${esc(ev.name)}<small>${esc(ev.ref)}</small></h2>
+        <p class="tag">${esc(ev.tagline)}</p>
+        <p>${esc(ev.intro)}</p>
+        <div class="starts">
+          ${Object.entries(ev.starts).filter(([, o]) => o.rails).map(([k, o]) => `<button class="start-card" type="button" data-era="${id}" data-start="${k}"><span class="k">原著开局</span><strong>${esc(o.label)}</strong><span>${esc(o.blurb)}</span></button>`).join("")}
+        </div>
+      </section>`;
+    }).join("")}`, "data-subpane")}
+      ${pane("fantasy", homePick.sub, `
+      <p class="rp-m">调试用，正式版会撤下：这些局面本该在原著开局里打出来。</p>
+      <div class="starts">
+        ${FANTASY_ORDER.flatMap(id => Object.entries(AT.eras[id].starts).filter(([, o]) => !o.rails).map(([k, o]) => `<button class="start-card" type="button" data-era="${id}" data-start="${k}"><span class="k">${esc(AT.eras[id].name)}</span><strong>${esc(o.label)}</strong><span>${esc(o.blurb || AT.eras[id].tagline)}</span></button>`)).join("")}
+      </div>`, "data-subpane")}
+      <p class="rp-m">从任一原著节点开局，各个时代可以连着打下去，后面的局面都是打出来的：入川、汉中、荆州一路下去。荆州保全，就转入两路北伐，取长安即胜；荆州失守而关羽未死，转入复荆州；关羽身死，转入夷陵：伐吴，还是忍下这口气，独出秦川一路北伐。其间几年由推演快进，开局按你上一局的结果改写；若一路照原著走完，就照原著接上下一个时代。刘备驾崩（白帝托孤，或北伐未得长安、荆州终失之后）则由孔明接手，转入南征；取下长安则转入中原（尚未写成）。</p>`)}
+    ${pane("persona", homePick.tab, `
+    ${PERSONA_ORDER.map(id => { const ev = AT.eras[id]; return `<section class="era-pick first">
         <h2><span class="era-no">人物剧本 · 试点</span>${esc(ev.name)}<small>${esc(ev.ref)}</small></h2>
         <p class="tag">${esc(ev.tagline)}</p>
         <p>${esc(ev.intro)}</p>
         <div class="starts">${Object.entries(ev.starts).map(([k, o]) => `<button class="start-card" type="button" data-era="${id}" data-start="${k}"><span class="k">原著开局 · 扮演${esc(ev.player)}</span><strong>${esc(o.label)}</strong><span>${esc(o.blurb)}</span></button>`).join("")}</div>
-      </section>`; }).join("")}
-    ${AT.lives ? `<section class="era-pick" id="lifePick">
+      </section>`; }).join("")}`)}
+    ${pane("life", homePick.tab, AT.lives ? `
+    ${AT.lives ? `<section class="era-pick first" id="lifePick">
         <h2><span class="era-no">随机一生 · 试点</span>历史人物的一生<small>据华夏舆图 · ${AT.lives.people.length} 人</small></h2>
         <p class="tag">抽一个历史人物，你就是此人。此人亲历的大事是这一生的骨架：照史书走，就照史书发生；改一个选择，此后的一生重新推演。</p>
         <div class="life-ctl">
@@ -1397,20 +1440,14 @@ function renderIntro() {
           <span class="rp-m" id="lifeCount"></span>
         </div>
         <div id="lifeCard">${renderLifeCard()}</div>
-      </section>` : ""}
-    <details class="past-era fantasy"><summary>幻想开局（调试用，正式版会撤下：这些局面本该在原著开局里打出来）</summary>
-      <div class="starts">
-        ${FANTASY_ORDER.flatMap(id => Object.entries(AT.eras[id].starts).filter(([, o]) => !o.rails).map(([k, o]) => `<button class="start-card" type="button" data-era="${id}" data-start="${k}"><span class="k">${esc(AT.eras[id].name)}</span><strong>${esc(o.label)}</strong><span>${esc(o.blurb || AT.eras[id].tagline)}</span></button>`)).join("")}
-      </div>
-    </details>
-    <p class="rp-m">从任一原著节点开局，各个时代可以连着打下去，后面的局面都是打出来的：入川、汉中、荆州一路下去。荆州保全，就转入两路北伐，取长安即胜；荆州失守而关羽未死，转入复荆州；关羽身死，转入夷陵：伐吴，还是忍下这口气，独出秦川一路北伐。其间几年由推演快进，开局按你上一局的结果改写；若一路照原著走完，就照原著接上下一个时代。刘备驾崩（白帝托孤，或北伐未得长安、荆州终失之后）则由孔明接手，转入南征；取下长安则转入中原（尚未写成）。</p>
-    <details class="past-era"><summary>导入存档</summary>
+      </section>` : ""}` : `<p class="rp-m">随机一生的人物数据没有载入。</p>`)}
+    ${pane("save", homePick.tab, `
+    <details class="past-era" open><summary>导入存档</summary>
       <p class="rp-m">选择导出的存档文件：<input id="importFile" type="file" accept=".json,application/json"></p>
       <p class="rp-m">选不了文件的话，用记事本打开存档文件，全选复制，粘贴到下面：</p>
       <textarea id="importText" rows="4" style="width:100%;box-sizing:border-box" placeholder="把存档文件的全部内容粘贴到这里"></textarea>
       <p><button class="ui-btn" id="importPaste" type="button">读入粘贴的存档</button> <span id="importMsg" class="rp-m"></span></p>
     </details>
-    ${saved && saved.chapters ? `<p><button class="ui-btn" id="resumeBtn" type="button">继续上次的故事（${esc(E.era(saved).name)} · 起于「${esc(E.startOf(saved).label)}」，已到第${cn(saved.chapters.length)}回）</button> <button class="ui-btn" id="exportSavedBtn" type="button">导出这一局</button></p>` : ""}
     ${window.claude ? "" : `<div class="keybox">
       <label for="apiKey">本地运行时，故事由 Claude API 续写。Key 只保存在这台电脑的浏览器里。</label>
       <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
@@ -1425,6 +1462,7 @@ function renderIntro() {
         <span>提示：推演规则是按 Claude 调的，换用别家模型时，推演质量与格式要自己试；有的接口不允许网页直接调用，会被浏览器拦下。</span>
       </div>
     </div>`}
+      `)}
   </div>`;
 }
 
@@ -1577,6 +1615,14 @@ function startGame(eraId, k) {
 }
 
 function bindIntro() {
+  const keep = () => { try { localStorage.setItem(homeKey, JSON.stringify(homePick)); } catch (e) {} };
+  const flip = (btnAttr, paneAttr, key) => document.querySelectorAll(`[${btnAttr}]`).forEach(b => b.onclick = () => {
+    homePick[key] = b.getAttribute(btnAttr); keep();
+    document.querySelectorAll(`[${btnAttr}]`).forEach(x => x.setAttribute("aria-selected", x === b));
+    document.querySelectorAll(`[${paneAttr}]`).forEach(p => { p.hidden = p.getAttribute(paneAttr) !== homePick[key]; });
+  });
+  flip("data-home", "data-pane", "tab");
+  flip("data-sub", "data-subpane", "sub");
   if ($("#lifeRoll")) {
     const count = () => { $("#lifeCount").textContent = `可抽 ${AT.life.pool(lifePick).length} 人`; };
     count();
