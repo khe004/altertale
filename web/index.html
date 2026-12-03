@@ -220,6 +220,7 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 .reveal q::before { content: "「"; } .reveal q::after { content: "」"; }
 .reveal p { color: var(--muted); font-size: 0.92rem; }
 .writing { font-family: var(--font-ui); font-size: 0.88rem; color: var(--muted); display: flex; align-items: center; gap: 0.75rem; margin: 0 0 1rem; }
+.writing .ui-btn { flex: none; white-space: nowrap; }
 .dots::after { content: "……"; display: inline-block; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.25; } }
 .notice { font-family: var(--font-ui); font-size: 0.85rem; border: 1px solid var(--seal); color: var(--seal); border-radius: 4px; padding: 0.6rem 0.8rem; margin: 1rem 0; display: grid; gap: 0.5rem; }
@@ -490,7 +491,7 @@ async function saveFile(filename, data, btn, type) {
 // 手机切到别的应用、锁屏时，页面会被挂起，正在进行的请求可能断掉。
 // 请求期间页面曾被挂起、请求又失败了：等切回本页，自动重来一次（玩家点了取消的除外）
 let hiddenSince = document.hidden ? Date.now() : 0;
-document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenSince = hiddenSince || Date.now(); else { hiddenSince = 0; if (busy) syncAwake(true); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenSince = hiddenSince || Date.now(); else { hiddenSince = 0; if (busy || lifePick.compiling) syncAwake(true); } });
 const whenVisible = () => document.hidden ? new Promise(r => { const f = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", f); r(); } }; document.addEventListener("visibilitychange", f); }) : Promise.resolve();
 function resilient(call) {
   return async (prompt, onText, signal, opts) => {
@@ -1370,15 +1371,28 @@ function renderMap(places, ev = era(), path = [], date = "") {
 
 // 随机一生：抽签与命签。分卷包按需载入（data/lives/<卷>.js）
 const lifePick = { era: "", size: "", role: "", who: null, loading: false, error: "", compiling: false };
-// 编纂这一生，拼成时代配置，存进存档（g.lifeEra），读档时重新注册
+// 编纂这一生，拼成时代配置，存进存档（g.lifeEra），读档时重新注册。
+// 编纂约一两分钟：期间不让屏幕熄灭（同推演），并显示写到了哪一部分；页面若被系统收掉，回来时记得是谁、可一键重来
+const LIFE_PENDING = "altertale-life-pending";
+const lifeStages = [["intro", "开场"], ["setting", "时局"], ["roles", "核对史实"], ["nodes", "关键节点"], ["canon", "史实前提"], ["background", "天下大事"],
+  ["factions", "各方势力"], ["cards", "人物卡"], ["death", "寿数"], ["gauges", "评分"], ["start", "第一回开局"]];
+function lifeProgress(text) {
+  const el = $("#lifeProg"); if (!el) return;
+  let stage = "", at = -1;
+  for (const [k, v] of lifeStages) { const i = text.lastIndexOf(`"${k}"`); if (i > at) { at = i; stage = v; } }
+  el.textContent = `已写 ${text.length} 字${stage ? `，正在写${stage}` : ""} · ${Math.round((Date.now() - lifePick.t0) / 1000)} 秒`;
+}
 async function startLife() {
   const p = lifePick.who, L = AT.life;
   if (!p || !llm || lifePick.compiling) return;
   const M = L.material(p), prompt = L.buildCompilePrompt(M), t0 = Date.now();
-  lifePick.compiling = true; lifePick.error = ""; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
+  lifePick.compiling = true; lifePick.error = ""; lifePick.t0 = t0; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
+  syncAwake(true);
+  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, at: t0 })); } catch (e) {}
+  const tick = setInterval(() => lifeProgress(lifePick.text || ""), 1000);
   ctl = new AbortController();
   try {
-    const res = await llm.call(prompt, () => {}, ctl.signal);
+    const res = await llm.call(prompt, t => { lifePick.text = t; lifeProgress(t); }, ctl.signal);
     if (res.truncated) throw new Error("编纂结果太长被截断了，再试一次");
     let C;
     try { C = E.parseJSON(res.text); } catch (e) { throw new Error("编纂结果读不出来，再试一次"); }
@@ -1388,12 +1402,35 @@ async function startLife() {
     game.lifeEra = era;
     recordUsage("compile", 0, prompt, res, t0);
     lastError = null; lifePick.compiling = false;
-    save(); render(); window.scrollTo(0, 0);
+    save(); markDone(); render(); window.scrollTo(0, 0);
   } catch (e) {
     lifePick.compiling = false;
     lifePick.error = e && e.code === "cancelled" || (ctl && ctl.signal.aborted) ? "" : `编纂没成：${(e && e.message) || errorCopy(e)}`;
     $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
+  } finally {
+    clearInterval(tick); lifePick.text = "";
+    try { localStorage.removeItem(LIFE_PENDING); } catch (e) {}
+    if (!busy) syncAwake(false);
   }
+}
+// 上次编纂到一半页面被收掉了：把那个人重新摆出来
+async function lifeResume() {
+  if (lifePick.compiling) return;
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(LIFE_PENDING) || "null"); localStorage.removeItem(LIFE_PENDING); } catch (e) {}
+  if (!d || lifePick.who || Date.now() - d.at > 864e5) return;
+  const r = AT.lives.people.find(r => r[0] === d.name && r[4].join() === d.books.join());
+  if (!r) return;
+  const p = AT.life.person(r);
+  Object.assign(lifePick, { who: p, loading: true, error: "" });
+  try { await Promise.all(p.books.map(lifeLoad)); } catch (e) { return; }
+  if (lifePick.who !== p) return;
+  lifePick.loading = false; lifePick.error = "";
+  const card = $("#lifeCard"); if (!card) return;
+  card.innerHTML = `<p class="rp-m">上次给${esc(p.name)}编纂到一半被打断了（多半是锁屏或切到别的应用，页面被系统收掉）。再点「以此人开局」重来即可。</p>` + renderLifeCard();
+  bindLifeCard();
+  const t = $("[data-home=\"life\"]"); if (t) t.click();
+  const b = $("#lifeRoll"); if (b) b.textContent = "重抽一人";
 }
 function bindLifeCard() {
   const b = $("#lifeStart"); if (b) b.onclick = startLife;
@@ -1426,7 +1463,7 @@ function renderLifeCard() {
     <p>${esc(L.plain(L.bio(p)))}</p>
     <p class="rp-m">见于华夏舆图 ${vols.map(b => `卷${cn(b[5])}《${esc(b[1])}》`).join("、")}；亲历大事 ${evs.length} 件（${Object.entries(by).map(([k, n]) => `${KN[k] || k} ${n}`).join("、")}），${esc(L.year(evs[0].y))}至${esc(L.year(evs[evs.length - 1].y))}。常相交集的人：${co.map(([n, c]) => `${esc(n)}（${c}）`).join("、")}。</p>
     <details class="events"><summary>史书里的一生 · ${evs.length} 件（会剧透结局）</summary><ul>${evs.map(e => `<li><span class="when">${esc(L.year(e.y))}${e.mo ? e.mo + " 月" : ""}${e.cal ? ` · ${esc(e.cal.split(" · ")[0])}` : ""}</span><b>${esc(e.t)}</b>（${esc(e.p)}${e.m ? "，" + esc(e.m) : ""}）<div class="life-ev">${esc(L.plain(e.d))}</div></li>`).join("")}</ul></details>
-    ${lifePick.compiling ? `<p class="writing"><span>正在编纂这一生：理出关键节点、人物与开局（约一两分钟）<span class="dots"></span></span><button class="ui-btn" id="lifeStop" type="button">不编了</button></p>`
+    ${lifePick.compiling ? `<p class="writing"><span>正在编纂这一生：理出关键节点、人物与开局（约一两分钟，期间屏幕保持常亮）<span class="dots"></span><br><span id="lifeProg" class="rp-m"></span></span><button class="ui-btn" id="lifeStop" type="button">不编了</button></p>`
       : `<p><button class="primary" id="lifeStart" type="button" ${llm ? "" : "disabled"}>以此人开局</button> ${llm ? `<span class="rp-m">先调一次模型编纂这一生，然后从第一件大事之前开始。</span>` : `<span class="rp-m">要先接上模型：在 claude.ai 里打开，或在「存档与设置」里填 Key。</span>`}</p>`}
   </div>`;
 }
@@ -1698,6 +1735,7 @@ function bindIntro() {
       if (lifePick.who !== p) return;
       lifePick.loading = false; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
     };
+    lifeResume();
   }
   document.querySelectorAll("[data-start]").forEach(b => b.onclick = () => startGame(b.dataset.era, b.dataset.start));
   const r = $("#resumeBtn");
