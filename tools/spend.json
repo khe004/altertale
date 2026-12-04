@@ -1,5 +1,5 @@
 {
- "total": 69.5037,
+ "total": 75.9337,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -228,6 +228,48 @@
    "args": "--life 芝麻李 --runs 0（并行跑时账本互相覆盖，补记）",
    "calls": 1,
    "usd": 0.19
+  },
+  {
+   "date": "2026-12-04",
+   "args": "--life-era 秦舞阳存档 --strategies goal：偏太子+力求更好（旧节奏规则）",
+   "calls": 0,
+   "usd": 1.78
+  },
+  {
+   "date": "2026-12-04",
+   "args": "--life-era 秦舞阳存档 --strategies goal：偏荆轲",
+   "calls": 0,
+   "usd": 0.83
+  },
+  {
+   "date": "2026-12-04",
+   "args": "--life-era 秦舞阳存档 --strategies goal：两边不靠",
+   "calls": 0,
+   "usd": 0.78
+  },
+  {
+   "date": "2026-12-04",
+   "args": "--life-era 秦舞阳存档 --strategies goal：设法不去",
+   "calls": 0,
+   "usd": 0.92
+  },
+  {
+   "date": "2026-12-04",
+   "args": "--life-era 秦舞阳存档 --strategies goal：设法不去（加分叉选项规则）",
+   "calls": 0,
+   "usd": 1.03
+  },
+  {
+   "date": "2026-12-04",
+   "args": "--life-era 秦舞阳存档 --strategies goal：偏太子（加分叉选项规则）",
+   "calls": 0,
+   "usd": 0.69
+  },
+  {
+   "date": "2026-12-04",
+   "args": "--life-era 秦舞阳存档 --strategies goal：偏太子+力求更好（第一次，中途停掉，估计）",
+   "calls": 0,
+   "usd": 0.4
   }
  ]
 }

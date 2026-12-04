@@ -751,7 +751,8 @@ ${String(intent).trim()}
     const cur = g.chapters[g.chapters.length - 1].state, now = parseDate(cur.date, yearOf(cur.date));
     const next = pathOf(g).find(b => { const d = parseDate(b.to, yearOf(b.to)); return now == null || d == null || d > now; });
     const left = ev.maxTurns - n + 1;
-    return `\n一生推演的节奏：本回必须让局面往前走一步，不得原地打转。上一回悬而未决的事，本回要有了结：各方按性格与时势自行决断（该下的令下了、该动身的动身、该发作的发作），不得再写与前几回同样的催促、推托、试探或打哑谜；${ev.player}的命令若只是寻常应酬或等待，就把它写成一两条事件带过。本回停在下一个关键时刻的前夕（${next ? `史书里接下来是「${next.label}」，约在${next.to}` : "他一生的下一件大事"}），或者停在一件因他的作为新生出、要他拍板的变故上。${ahead.length ? `他还未到的亲历大事：${ahead.join("、")}；连本回在内还剩${cn(left)}回，要在回数内走到。` : ""}`;
+    return `\n一生推演的节奏：本回必须让局面往前走一步，不得原地打转。上一回悬而未决的事，本回要有了结：各方按性格与时势自行决断（该下的令下了、该动身的动身、该发作的发作），不得再写与前几回同样的催促、推托、试探或打哑谜；${ev.player}的命令若只是寻常应酬或等待，就把它写成一两条事件带过。本回停在下一个关键时刻的前夕（${next ? `史书里接下来是「${next.label}」，约在${next.to}` : "他一生的下一件大事"}），或者停在一件因他的作为新生出、要他拍板的变故上。${ahead.length ? `他还未到的亲历大事：${ahead.join("、")}；连本回在内还剩${cn(left)}回，最后一件（${ahead[ahead.length - 1]}）要在终章之前、最迟第${cn(ev.maxTurns - 1)}回停在它的前夕，让他自己在那一刻拍板，不得留给终章代他决定。` : ""}
+choices 三项里至少一项要能改变他一生的走向（如拒绝、出奔、告发、改投别家、抢先动手、换一种做法应对那件大事），写明代价；其余两项也要方向不同，不得三项都是同一条路上的小变化。${ev.player}若下了这样的命令，就照他的命令推演：旁人可以阻拦、追捕、惩罚、另作安排，但不得凭空让事情回到史书的轨道上。`;
   }
 
   E.buildSimPrompt = function (g, decision, orders) {
