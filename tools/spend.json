@@ -1,5 +1,5 @@
 {
- "total": 75.9337,
+ "total": 96.4613,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -270,6 +270,42 @@
    "args": "--life-era 秦舞阳存档 --strategies goal：偏太子+力求更好（第一次，中途停掉，估计）",
    "calls": 0,
    "usd": 0.4
+  },
+  {
+   "date": "2026-12-04 05:47",
+   "args": "--life 韩信 --starts life --strategies goal --goal 逆天改命：一心避开史书里的死局与败局，活下来、得到与史书完全不同的结局；主动出主意，看准时机就改走别的路（辞官、出奔、抢先下手、另结盟友、拒不奉命皆可），不怕偏离史书 --parallel 1 --player-model sonnet",
+   "calls": 31,
+   "usd": 2.3945
+  },
+  {
+   "date": "2026-12-04 07:28",
+   "args": "--life 韩信 --starts life --strategies goal --goal 逆天改命：一心避开史书里的死局与败局，活下来、得到与史书完全不同的结局；主动出主意，看准时机就改走别的路（辞官、出奔、抢先下手、另结盟友、拒不奉命皆可），不怕偏离史书 --parallel 1 --player-model sonnet --label v2",
+   "calls": 35,
+   "usd": 3.0716
+  },
+  {
+   "date": "2026-12-04 07:58",
+   "args": "--life 韩信 --starts life --strategies goal --goal 逆天改命：一心避开史书里的死局与败局，活下来、得到与史书完全不同的结局。到了关键时刻要果断，挑最能改命的那条路走到底（自立、出奔、举兵、抢先下手、另结盟友、拒不奉命皆可），不要两头下注、不要把主意留到以后 --parallel 1 --player-model sonnet --label v3",
+   "calls": 26,
+   "usd": 2.092
+  },
+  {
+   "date": "2026-12-04 15:21",
+   "args": "--life 岳飞 --life-from playtest-out/life-岳飞-compile-v3.json --starts life --strategies goal --goal 逆天改命：一心避开史书里的死局与败局，活下来、得到与史书完全不同的结局。到了关键时刻要果断，挑最能改命的那条路走到底（自立、出奔、举兵、抢先下手、另结盟友、拒不奉命皆可），不要两头下注、不要把主意留到以后 --parallel 1 --player-model sonnet --label v3 --resume",
+   "calls": 14,
+   "usd": 1.5701
+  },
+  {
+   "date": "2026-12-04 15:34",
+   "args": "--life 岳飞 --life-from playtest-out/life-岳飞-compile-v3.json --from playtest-out/yf-t11.json --starts life --strategies goal --goal 逆天改命：一心避开史书里的死局与败局，活下来、得到与史书完全不同的结局。到了关键时刻要果断，挑最能改命的那条路走到底（自立、出奔、举兵、抢先下手、另结盟友、拒不奉命皆可），不要两头下注、不要把主意留到以后 --parallel 1 --player-model sonnet --label v4",
+   "calls": 6,
+   "usd": 0.4494
+  },
+  {
+   "date": "2026-12-04",
+   "args": "补记：逆天改命测试并行跑时被覆盖的 6 局（晁错、岳飞×3、韩信×2，按日志合计）+ 两次中途停掉的编纂（估计 0.7）",
+   "calls": 0,
+   "usd": 10.95
   }
  ]
 }

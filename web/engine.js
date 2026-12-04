@@ -746,12 +746,18 @@ ${String(intent).trim()}
     const ev = era(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
     const done = id => /已发生|变形发生|失效/.test((cs[id] || {}).status || "");
     const ahead = (ev.canonEvents || []).filter(c => !done(c.id)).map(c => c.name);
-    if (n >= ev.maxTurns) return `\n终章的写法：开篇先接上一回的结尾，写${ev.player}对上回末尾那个局面怎样应对（按他此前的命令与为人），再顺着时间往下写，不得跳开另起。${ahead.length ? `他亲历的关键时刻（${ahead.join("、")}）照他此前的作为与历练来写，可以与史书不同：此前各回他做过的事（结交了谁、练过什么、得罪了谁、预备了什么）要在这时见到分量，不得一律照史书收场；评分也据此与史书比较。` : ""}`;
-    // 下一个关键时刻：原著轨上日期还在此刻之后的第一个节点
+    if (n >= ev.maxTurns) return `\n终章的写法：开篇先接上一回的结尾，写${ev.player}对上回末尾那个局面怎样应对（按他上回的命令；命令若把主意留到以后，就照他此前几回命令一贯的方向来定，玩家几回下来的作为比史书里他的为人更算数），再顺着时间往下写，不得跳开另起。${ahead.length ? `他亲历的关键时刻（${ahead.join("、")}）照他此前的作为与历练来写，可以与史书不同：此前各回他做过的事（结交了谁、练过什么、得罪了谁、预备了什么）要在这时见到分量，不得一律照史书收场；评分也据此与史书比较。史书里后来的事（谁告发他、怎样被诱杀、在哪里病死）是在史书那种局面下发生的：局面已变，就照新局面推演，不得把它们照搬过来。` : ""}`;
+    // 下一个关键时刻：原著轨上日期还在此刻之后的节点。回数不够时把最早的几件快进带过，留下后面（往往是定他命运的）几件让他亲自拍板
     const cur = g.chapters[g.chapters.length - 1].state, now = parseDate(cur.date, yearOf(cur.date));
-    const next = pathOf(g).find(b => { const d = parseDate(b.to, yearOf(b.to)); return now == null || d == null || d > now; });
-    const left = ev.maxTurns - n + 1;
-    return `\n一生推演的节奏：本回必须让局面往前走一步，不得原地打转。上一回悬而未决的事，本回要有了结：各方按性格与时势自行决断（该下的令下了、该动身的动身、该发作的发作），不得再写与前几回同样的催促、推托、试探或打哑谜；${ev.player}的命令若只是寻常应酬或等待，就把它写成一两条事件带过。本回停在下一个关键时刻的前夕（${next ? `史书里接下来是「${next.label}」，约在${next.to}` : "他一生的下一件大事"}），或者停在一件因他的作为新生出、要他拍板的变故上。${ahead.length ? `他还未到的亲历大事：${ahead.join("、")}；连本回在内还剩${cn(left)}回，最后一件（${ahead[ahead.length - 1]}）要在终章之前、最迟第${cn(ev.maxTurns - 1)}回停在它的前夕，让他自己在那一刻拍板，不得留给终章代他决定。` : ""}
+    const rest = pathOf(g).filter(b => { const d = parseDate(b.to, yearOf(b.to)); return now == null || d == null || d > now; });
+    const stops = ev.maxTurns - n; // 本回到终章前一回，每回停一次
+    const skip = Math.max(0, rest.length - stops), next = rest[skip];
+    const skipped = rest.slice(0, skip).map(b => `「${b.label}」（约${b.to}）`);
+    const where = next ? `停在史书里「${next.label}」（约${next.to}）的前夕，让他在那一刻拍板` : "停在他一生的下一件大事前夕";
+    const pace = skip ? `回数不多了：本回要快进，${where}，不得停在别的事上。其间史书里还有${skipped.join("、")}，本回一并带过：不涉及他本人抉择的照时势写；要他本人拿主意的，按他此前的命令、方略与为人来写，结果可以与史书不同，不得替他照史书做出与他一贯作为相反的决定。`
+      : rest.length < stops ? `本回${where}，或者停在一件因他的作为新生出、要他拍板的变故上。`
+      : `本回${where}，不要停在别的事上（剩下的回数正好够他亲历史书里余下的大事：${rest.map(b => b.label).join("、")}）。`;
+    return `\n一生推演的节奏：本回必须让局面往前走一步，不得原地打转。上一回悬而未决的事，本回要有了结：各方按性格与时势自行决断（该下的令下了、该动身的动身、该发作的发作），不得再写与前几回同样的催促、推托、试探或打哑谜；${ev.player}的命令若只是寻常应酬或等待，就把它写成一两条事件带过。${pace}史书里的这件事若因他此前的作为已不会照原样到来，就停在他眼下面对的新关头。无论快进到哪里，凡是要他本人拿的大主意（交出兵权、奉召归朝、投降、举兵、出奔、自尽之类），都不得替他做：局势逼到这一步就停下，把它写进 choices 请他拍板。${ahead.length ? `他还未到的亲历大事：${ahead.join("、")}。` : ""}
 choices 三项里至少一项要能改变他一生的走向（如拒绝、出奔、告发、改投别家、抢先动手、换一种做法应对那件大事），写明代价；其余两项也要方向不同，不得三项都是同一条路上的小变化。${ev.player}若下了这样的命令，就照他的命令推演：旁人可以阻拦、追捕、惩罚、另作安排，但不得凭空让事情回到史书的轨道上。`;
   }
 
