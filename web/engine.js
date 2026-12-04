@@ -273,17 +273,24 @@ ${ev.cast.filter(n => cardIn(n, ev) && cardIn(n, ev).floor).map(n => `- ${n}：$
   };
   // 背景大事：三国线用 AT.background；随机一生用时代自带的 background（同卷里不涉及此人的大事）
   const bgList = g => isHist(era(g)) ? era(g).background || [] : AT.background || [];
+  // 收束力度（随机一生）：loose 宽松 / 缺省 默认 / tight 紧。宽松只在离开史书之后起作用：不再列史书里后来的事，背景大事只到离轨那一刻为止
+  const PULL = E.PULL = { loose: "宽松", "": "默认", tight: "紧" };
+  const pullOf = g => isHist(era(g)) && PULL[g.pull] ? g.pull : "";
+  const freed = g => pullOf(g) === "loose" && g.rail === false;
+  const offDay = g => { const c = g.chapters[(g.railOff || g.chapters.length) - 1] || g.chapters[g.chapters.length - 1]; return parseDate(c.state.date, yearOf(c.state.date)) ?? 0; };
   // 背景大事只取原著时间在开局之后、当前之后约四个月内、尚未了结的；开局以前的视为已经发生
   const bgDay = b => (b.year - 219) * 360 + (b.month - 1) * 30 + 15;
   const openBackground = g => {
     const st = g.chapters[g.chapters.length - 1].state, cs = st.canon || {};
     const now = parseDate(st.date, yearOf(st.date)) ?? 0;
     const o = g.chapters[0].state.date, from = parseDate(o, yearOf(o)) ?? 0;
-    return bgList(g).filter(b => !isDone(cs[b.id]) && bgDay(b) >= from && bgDay(b) <= now + 120);
+    const to = freed(g) ? Math.min(now + 120, offDay(g)) : now + 120;
+    return bgList(g).filter(b => !isDone(cs[b.id]) && bgDay(b) >= from && bgDay(b) <= to);
   };
 
   function canonText(g) {
     const ev = era(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
+    if (freed(g)) return `原著事件池：${ev.player}已离开史书的路，本局收束力度为宽松，史书里他后来的经历不再作数，canon 写 []。此后天下大势与各人的去向，都只按此刻的局面、各方的打算与性格推演；史书里后来的事，只有前提一一俱在时才可能发生，不得照它安排。`;
     const done = ev.canonEvents.filter(c => isDone(cs[c.id]));
     const open = openCanon(g);
     const far = ev.canonEvents.filter(c => !isDone(cs[c.id]) && !isNear(c, cs, g));
@@ -304,7 +311,7 @@ ${items.map(b => `- [${b.id}] ${b.name}（原著${b.when}，${b.ref}）。前提
   // 原著轨上，本拍要了结的事件也要报（如"古城聚义"的前置"斩蔡阳"在同一回才发生，平常还不算临近）
   const canonIds = g => {
     const b = railBeat(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
-    return [...new Set([...openCanon(g).map(c => c.id), ...((b && b.fulfills) || []).filter(id => !isDone(cs[id])), ...openBackground(g).map(x => x.id)])];
+    return [...new Set([...(freed(g) ? [] : openCanon(g).map(c => c.id)), ...((b && b.fulfills) || []).filter(id => !isDone(cs[id])), ...openBackground(g).map(x => x.id)])];
   };
   const allCanonIds = g => [...era(g).canonEvents.map(c => c.id), ...bgList(g).map(b => b.id)];
 
@@ -422,6 +429,13 @@ handoff 写终局时交给下一段世界线的情形，每项只能取所列之
   });
   const FIRSTHAND = /亲历|亲见|亲眼|目击|当面|在场|亲身|亲闻|亲自/;
 
+  function pullRule(g) {
+    const k = pullOf(g), P = era(g).player;
+    if (k === "loose") return `本局收束力度为宽松：${P}一旦离开史书的路，史书就不再拉他回来，只按他造成的局面往下推演；史书里那些人的性格、立场照旧，但他们遇到的是新局面，不必再做史书里那件事。`;
+    if (k === "tight") return `本局收束力度为紧：史书的大势很重。${P}的偏离可以改变细节、时机与分寸，但他一生的大关节（下面的亲历大事）只要前提大体还在，就倾向于以变形的方式到来；他若要彻底改命，须一连几回下足功夫，一次抉择不足以扭转。`;
+    return "";
+  }
+
   function personaRules(g) {
     const ev = era(g), seat = seatOf(g), P = ev.player;
     const H = isHist(ev);
@@ -431,7 +445,7 @@ handoff 写终局时交给下一段世界线的情形，每项只能取所列之
 ${H ? `0. 以史书为准：人物性格、事件、地理、制度与年代以华夏舆图所据史书（下面的原著事件池与人物卡）为基线；史书没写到的，按当时的制度、风俗与常理补出，不得凭空添加史书以外的奇遇、异人与神怪。下文所说的"原著""原著事件"，都指史书记载的史实。人物按人物卡行事。` : `0. 以《三国演义》（毛宗岗本）为准：人物性格、事件、地理与年代以演义为基线；演义没写到的，才用史书补充；两者冲突时以演义为准。人物按人物卡行事。`}
 1. 玩家就是${P}本人，不是坐镇后方的主公：${P}只能在自己所在之处说话、行事；不在场的事管不到，只能遣人、写信，按驿程在路上耽搁。别人不听${P}的"命令"：他们的去留、心意由自己按人物卡决定，只受${P}的言行、情义、威望与利害打动。${P}能做成什么，看他此刻的处境：身边有谁（retinue）、带着什么（goods）、伤势如何（self）、知道什么（facts）。玩家写的行动越出${P}的本事、所在或手中之物时，做不到的部分落空，写进事件。越出${P}的为人底线时（见"各方立场底线"），照做，但旁人按其所见反应，义名与人情随之变化，不得替玩家把行动改回去。
 2. 知情，这是本局最要紧的规则。每个人只能依据自己知道的事说话、行事，${P}也一样。事实记在知情账（facts）里：每条写清真相（what）、发生在哪里（where）、何时（date），以及谁知道、怎么知道的（knownBy：亲历、目击、某人面告、书信、传闻）。消息要靠人走、靠信送，不能快于驿程：某地发生的事，要等有人从那里来、或书信送到，旁人才会知道；${P}不在场的事件 known 写 false，传到了，才在那一回写一条 known 为 true 的"得知"事件，并在 facts 里给${P}添上 knownBy。传闻可以走样、可以是假的：knownBy 的值写成 {"how":"传闻","as":"他以为的样子"}。各方的谋划（plans 的 knows）、守关将领与追兵的行动，也只能依据他们所知（有没有接到某人的文书、前一处的消息到了没有）。
-3. 人物按自己的目标、性情和此刻所知行事，不迎合玩家，也不得违背立场底线。原著事件有"惯性"，两头都要守：${P}照原著行事、前提也都在时，原著事件照原著发生，过程和结果大体如原著，不得另加阻碍；前提已被改变，就不得强行发生，也不得为了拉回原路而设阻。每回在 canon 中逐条报告原著事件池的状态。
+3. 人物按自己的目标、性情和此刻所知行事，不迎合玩家，也不得违背立场底线。原著事件有"惯性"，两头都要守：${P}照原著行事、前提也都在时，原著事件照原著发生，过程和结果大体如原著，不得另加阻碍；前提已被改变，就不得强行发生，也不得为了拉回原路而设阻。每回在 canon 中逐条报告原著事件池的状态。${pullRule(g)}
 4. 各方各有打算：每回先替各方（${ev.rivals}）谋划（写入 plans），再写事件。
 5. 前后一致：先核对事件记录与当前局势再推演。人物不能瞬移，死者不能再出场；随行的人与车仗跟着${P}走，被劫、走失、留下、加入都要写成事件，并更新 retinue。物品只在写明得失时增减（goods）。伤要养：带伤时战力打折扣，写进 self 的 wounds，痊愈也要写明。人情与誓约（bonds、vows）的变化要有来由，写进事件。
 6. 公正而不刁难：合乎情理、切中要害的做法应当见效；坏结果来自人物性格、信息不明与对手谋略，不是无端厄运。${H ? `${P}的武艺、才智与声望按史书所载，不得拔高；众寡悬殊、中伏、带病、失势时也会吃亏，原因要写在事件里。` : `按演义笔法，${P}这样的第一档名将，单挑寻常守将几合即胜；众寡悬殊、中伏、火攻、带伤、护着车仗不能脱身时，也会吃亏，原因要写在事件里。`}
@@ -481,7 +495,7 @@ facts 只写本回新出现的事，以及本回有人新知道了的旧事（�
 gauges 为0到100的整数：${Object.entries(ev.gauges).map(([k, v]) => `${k}=${v[1]}`).join("，")}。
 choices 正好三项。每项的 routes 把 plan 拆成要走的路和要送的信，每项一个短字符串"谁>出发地>目的地>方式"：${P}本人连同随行一起走写"${P}>…>…>${tiers[2]}"，${P}撇下车仗独自疾驰写"${tiers[1]}"，遣人送信写"${tiers[0]}"；就地行动（不挪地方）目的地与出发地相同；地点只能取：${routeNodes(ev).join("、")}。
 若本回为终章：ending 写 {"type":"成局或败局","title":"四到八字的结局名","summary":"一百字以内的结局","vs_canon":"与原著相比的关键分歧，一百字以内","turning_points":["全局中改变走向的两到四个关键决断，各三十字以内"],"score":[${scoreItems(ev).map(k => `{"item":"${k}","delta":0,"note":"二十字以内"}`).join(",")}]}，counsel 与 choices 写 []。
-评分（score）以原著结局为基准：${ev.baseline}。六项逐一与它相比，好为正、差为负，每项为 -15 到 15 的整数，note 写得失的理由：${ev.scoreNote || ""}照原著走完的结局各项都是 0。总分 = 60 + 六项之和，原著正好 60 分；总分低于 60 就是败局，type 写"败局"。评分不必严苛，大处着眼。`;
+${freed(g) ? `评分（score）不与史书比较：本局收束力度为宽松，${P}早已离开史书的路。六项各以他离开史书那时的处境为起点，看这一生后来的得失，好为正、差为负，每项为 -15 到 15 的整数，note 写得失的理由；不好不坏、守住了当时局面的一生为 60 分。总分 = 60 + 六项之和；总分低于 60 就是败局，type 写"败局"。评分不必严苛，大处着眼。` : `评分（score）以原著结局为基准：${ev.baseline}。六项逐一与它相比，好为正、差为负，每项为 -15 到 15 的整数，note 写得失的理由：${ev.scoreNote || ""}照原著走完的结局各项都是 0。总分 = 60 + 六项之和，原著正好 60 分；总分低于 60 就是败局，type 写"败局"。评分不必严苛，大处着眼。`}`;
   }
 
   function narrateRules(g, ad, material) {
@@ -746,7 +760,14 @@ ${String(intent).trim()}
     const ev = era(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
     const done = id => /已发生|变形发生|失效/.test((cs[id] || {}).status || "");
     const ahead = (ev.canonEvents || []).filter(c => !done(c.id)).map(c => c.name);
-    if (n >= ev.maxTurns) return `\n终章的写法：开篇先接上一回的结尾，写${ev.player}对上回末尾那个局面怎样应对（按他上回的命令；命令若把主意留到以后，就照他此前几回命令一贯的方向来定，玩家几回下来的作为比史书里他的为人更算数），再顺着时间往下写，不得跳开另起。${ahead.length ? `他亲历的关键时刻（${ahead.join("、")}）照他此前的作为与历练来写，可以与史书不同：此前各回他做过的事（结交了谁、练过什么、得罪了谁、预备了什么）要在这时见到分量，不得一律照史书收场；评分也据此与史书比较。史书里后来的事（谁告发他、怎样被诱杀、在哪里病死）是在史书那种局面下发生的：局面已变，就照新局面推演，不得把它们照搬过来。` : ""}`;
+    const keep = `${ev.player}若下了这样的命令，就照他的命令推演：旁人可以阻拦、追捕、惩罚、另作安排，但不得凭空让事情回到史书的轨道上。`;
+    const pick = `\nchoices 三项里至少一项要能改变他一生的走向（如拒绝、出奔、告发、改投别家、抢先动手、换一种做法应对那件大事），写明代价；其余两项也要方向不同，不得三项都是同一条路上的小变化。`;
+    const steady = `\n一生推演的节奏：本回必须让局面往前走一步，不得原地打转。上一回悬而未决的事，本回要有了结：各方按性格与时势自行决断（该下的令下了、该动身的动身、该发作的发作），不得再写与前几回同样的催促、推托、试探或打哑谜；${ev.player}的命令若只是寻常应酬或等待，就把它写成一两条事件带过。`;
+    if (freed(g)) {
+      if (n >= ev.maxTurns) return `\n终章的写法：开篇先接上一回的结尾，写${ev.player}对上回末尾那个局面怎样应对（按他上回的命令；命令若把主意留到以后，就照他此前几回命令一贯的方向来定），再顺着时间往下写，不得跳开另起。他已离开史书的路，结局只从他此前的作为与此刻的局面推出来，不参照史书。`;
+      return `${steady}本回停在一件因他的作为或时势新生出、要他拍板的大事前夕；回数有限（连本回在内还剩${cn(ev.maxTurns - n + 1)}回），可以跨过平淡的岁月，一回快进数年也可以，但凡是要他本人拿的大主意都不得替他做，局势逼到这一步就停下，写进 choices 请他拍板。${pick}${keep}`;
+    }
+    if (n >= ev.maxTurns) return `\n终章的写法：开篇先接上一回的结尾，写${ev.player}对上回末尾那个局面怎样应对（按他上回的命令；命令若把主意留到以后，就照他此前几回命令一贯的方向来定，玩家几回下来的作为比史书里他的为人更算数），再顺着时间往下写，不得跳开另起。${ahead.length ? `他亲历的关键时刻（${ahead.join("、")}）照他此前的作为与历练来写，可以与史书不同：此前各回他做过的事（结交了谁、练过什么、得罪了谁、预备了什么）要在这时见到分量，${pullOf(g) === "tight" ? "但史书大势很重：只有他一连几回下足了功夫，结局才会与史书大不相同，否则大体照史书收场，只是细节与分寸不同" : "不得一律照史书收场"}；评分也据此与史书比较。${pullOf(g) === "tight" ? "" : "史书里后来的事（谁告发他、怎样被诱杀、在哪里病死）是在史书那种局面下发生的：局面已变，就照新局面推演，不得把它们照搬过来。"}` : ""}`;
     // 下一个关键时刻：原著轨上日期还在此刻之后的节点。回数不够时把最早的几件快进带过，留下后面（往往是定他命运的）几件让他亲自拍板
     const cur = g.chapters[g.chapters.length - 1].state, now = parseDate(cur.date, yearOf(cur.date));
     const rest = pathOf(g).filter(b => { const d = parseDate(b.to, yearOf(b.to)); return now == null || d == null || d > now; });
@@ -757,8 +778,8 @@ ${String(intent).trim()}
     const pace = skip ? `回数不多了：本回要快进，${where}，不得停在别的事上。其间史书里还有${skipped.join("、")}，本回一并带过：不涉及他本人抉择的照时势写；要他本人拿主意的，按他此前的命令、方略与为人来写，结果可以与史书不同，不得替他照史书做出与他一贯作为相反的决定。`
       : rest.length < stops ? `本回${where}，或者停在一件因他的作为新生出、要他拍板的变故上。`
       : `本回${where}，不要停在别的事上（剩下的回数正好够他亲历史书里余下的大事：${rest.map(b => b.label).join("、")}）。`;
-    return `\n一生推演的节奏：本回必须让局面往前走一步，不得原地打转。上一回悬而未决的事，本回要有了结：各方按性格与时势自行决断（该下的令下了、该动身的动身、该发作的发作），不得再写与前几回同样的催促、推托、试探或打哑谜；${ev.player}的命令若只是寻常应酬或等待，就把它写成一两条事件带过。${pace}史书里的这件事若因他此前的作为已不会照原样到来，就停在他眼下面对的新关头。无论快进到哪里，凡是要他本人拿的大主意（交出兵权、奉召归朝、投降、举兵、出奔、自尽之类），都不得替他做：局势逼到这一步就停下，把它写进 choices 请他拍板。${ahead.length ? `他还未到的亲历大事：${ahead.join("、")}。` : ""}
-choices 三项里至少一项要能改变他一生的走向（如拒绝、出奔、告发、改投别家、抢先动手、换一种做法应对那件大事），写明代价；其余两项也要方向不同，不得三项都是同一条路上的小变化。${ev.player}若下了这样的命令，就照他的命令推演：旁人可以阻拦、追捕、惩罚、另作安排，但不得凭空让事情回到史书的轨道上。`;
+    return `${steady}${pace}史书里的这件事若因他此前的作为已不会照原样到来，就停在他眼下面对的新关头。无论快进到哪里，凡是要他本人拿的大主意（交出兵权、奉召归朝、投降、举兵、出奔、自尽之类），都不得替他做：局势逼到这一步就停下，把它写进 choices 请他拍板。${ahead.length ? `他还未到的亲历大事：${ahead.join("、")}。` : ""}
+${pick.slice(1)}${pullOf(g) === "tight" ? `${ev.player}若下了这样的命令，就照他的命令推演，但史书大势会以别的方式找上门来。` : keep}`;
   }
 
   E.buildSimPrompt = function (g, decision, orders) {

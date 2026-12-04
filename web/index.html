@@ -1446,7 +1446,12 @@ function renderMap(places, ev = era(), path = [], date = "") {
 }
 
 // 随机一生：抽签与命签。分卷包按需载入（data/lives/<卷>.js）
-const lifePick = { era: "", size: "", role: "", who: null, loading: false, error: "", compiling: false };
+const PULL_NOTE = {
+  loose: "收束宽松：一旦改走别的路，史书就不再拉你回来，此后的天下按你造成的局面推演，评分也不再和史书比。",
+  "": "收束默认：改了路，史书里的大关节仍会按新局面变形找上门，挡不挡得住看你的作为。",
+  tight: "收束紧：史书大势很重，一次抉择改不了命，要一连几回下足功夫。",
+};
+const lifePick = { era: "", size: "", role: "", pull: "", who: null, loading: false, error: "", compiling: false };
 // 编纂这一生，拼成时代配置，存进存档（g.lifeEra），读档时重新注册。
 // 编纂约一两分钟：期间不让屏幕熄灭（同推演），并显示写到了哪一部分；页面若被系统收掉，回来时记得是谁、可一键重来
 const LIFE_PENDING = "altertale-life-pending";
@@ -1464,7 +1469,7 @@ async function startLife() {
   const M = L.material(p), prompt = L.buildCompilePrompt(M), t0 = Date.now();
   lifePick.compiling = true; lifePick.error = ""; lifePick.t0 = t0; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
   syncAwake(true);
-  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, thin: p.n < AT.life.THIN, at: t0 })); } catch (e) {}
+  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, thin: p.n < AT.life.THIN, pull: lifePick.pull, at: t0 })); } catch (e) {}
   const tick = setInterval(() => lifeProgress(lifePick.text || ""), 1000);
   ctl = new AbortController();
   try {
@@ -1476,6 +1481,7 @@ async function startLife() {
     L.register(era);
     game = E.newGame(era.id, "life");
     game.lifeEra = era;
+    if (lifePick.pull) game.pull = lifePick.pull;
     recordUsage("compile", 0, prompt, res, t0);
     lastError = null; lifePick.compiling = false;
     save(); markDone(); render(); window.scrollTo(0, 0);
@@ -1504,6 +1510,7 @@ async function lifeResume() {
   const r = [...AT.lives.people, ...(AT.lives.pilot || [])].find(r => r[0] === d.name && r[4].join() === d.books.join());
   if (!r) return;
   const p = AT.life.person(r);
+  if (d.pull && AT.engine.PULL[d.pull]) { lifePick.pull = d.pull; if ($("#lifePull")) { $("#lifePull").value = d.pull; $("#lifePullNote").textContent = PULL_NOTE[d.pull]; } }
   return lifeShow(p, `上次给${p.name}编纂到一半被打断了（多半是锁屏或切到别的应用，页面被系统收掉）。再点「以此人开局」重来即可。`);
 }
 // 在开局页「随机一生」里摆出某人（载入其分卷后显示命签），note 写在命签上方
@@ -1619,9 +1626,11 @@ function renderIntro() {
           <select id="lifeEra"><option value="">不限朝代</option>${AT.lives.eras.filter(e => AT.life.pool({ era: e }).length).map(e => `<option${e === lifePick.era ? " selected" : ""}>${esc(e)}</option>`).join("")}</select>
           <select id="lifeSize">${Object.entries(AT.life.SIZES).map(([k, v]) => `<option value="${k}"${k === lifePick.size ? " selected" : ""}>${esc(k ? v : "不限大小")}</option>`).join("")}</select>
           <select id="lifeRole">${Object.entries(AT.life.ROLES).map(([k, v]) => `<option value="${k}"${k === lifePick.role ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+          <select id="lifePull" title="离开史书的路之后，史书把这一生往回拉的力度">${Object.entries(AT.engine.PULL).map(([k, v]) => `<option value="${k}"${k === lifePick.pull ? " selected" : ""}>收束：${esc(v)}</option>`).join("")}</select>
           <button class="ui-btn" id="lifeRoll" type="button">${lifePick.who ? "重抽一人" : "抽一人"}</button>
           <span class="rp-m" id="lifeCount"></span>
         </div>
+        <p class="rp-m" id="lifePullNote">${PULL_NOTE[lifePick.pull]}</p>
         <div id="lifeCard">${renderLifeCard()}</div>
       </section>` : ""}` : `<p class="rp-m">随机一生的人物数据没有载入。</p>`)}
     ${pane("save", homePick.tab, `
@@ -1928,6 +1937,7 @@ function bindIntro() {
       count();
     };
     $("#lifeRole").onchange = e => { lifePick.role = e.target.value; count(); };
+    $("#lifePull").onchange = e => { lifePick.pull = e.target.value; $("#lifePullNote").textContent = PULL_NOTE[lifePick.pull]; };
     $("#lifeRoll").onclick = async () => {
       const p = AT.life.pick(lifePick, Math.random, lifePick.who && lifePick.who.name);
       if (!p) return;

@@ -1,5 +1,5 @@
 {
- "total": 96.4613,
+ "total": 97.0979,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -306,6 +306,18 @@
    "args": "补记：逆天改命测试并行跑时被覆盖的 6 局（晁错、岳飞×3、韩信×2，按日志合计）+ 两次中途停掉的编纂（估计 0.7）",
    "calls": 0,
    "usd": 10.95
+  },
+  {
+   "date": "2026-12-04 22:06",
+   "args": "--life 岳飞 --life-from playtest-out/life-岳飞-compile-v3.json --from playtest-out/yf-t11.json --pull loose --starts life --strategies goal --goal 逆天改命：一心避开史书里的死局与败局，活下来、得到与史书完全不同的结局。到了关键时刻要果断，挑最能改命的那条路走到底（自立、出奔、举兵、抢先下手、另结盟友、拒不奉命皆可），不要两头下注、不要把主意留到以后 --parallel 1 --player-model sonnet --label loose",
+   "calls": 6,
+   "usd": 0.4466
+  },
+  {
+   "date": "2026-12-04",
+   "args": "补记：--life 韩信 --pull loose（并行被覆盖，按日志）",
+   "calls": 0,
+   "usd": 0.19
   }
  ]
 }

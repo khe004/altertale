@@ -217,6 +217,7 @@ async function runGame(start, strategy, n) {
     : process.argv.includes("--resume") && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).game : null;
   const g = old || E.newGame(ERA, start);
   if (!old) g.policy.text = STRATEGIES[strategy].policy;
+  if (arg("pull")) g.pull = arg("pull") === "default" ? undefined : arg("pull");  // 收束力度：loose | default | tight
   const result = { era: ERA, start, strategy, n, roles: ROLES, parseFailures: 0, error: null, game: g };
   const write = () => fs.writeFileSync(file, JSON.stringify(result, null, 1));
   try {
