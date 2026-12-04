@@ -742,6 +742,18 @@ ${String(intent).trim()}
 
   const evLine = e => `[${e.date || ""}] ${e.who || ""}@${e.where || ""}：${e.what || ""}${e.result ? " → " + e.result : ""}${e.known === false ? "（玩家不知）" : ""}`;
 
+  function lifeBudget(g, n) {
+    const ev = era(g), cs = g.chapters[g.chapters.length - 1].state.canon || {};
+    const done = id => /已发生|变形发生|失效/.test((cs[id] || {}).status || "");
+    const ahead = (ev.canonEvents || []).filter(c => !done(c.id)).map(c => c.name);
+    if (n >= ev.maxTurns) return `\n终章的写法：开篇先接上一回的结尾，写${ev.player}对上回末尾那个局面怎样应对（按他此前的命令与为人），再顺着时间往下写，不得跳开另起。${ahead.length ? `他亲历的关键时刻（${ahead.join("、")}）照他此前的作为与历练来写，可以与史书不同：此前各回他做过的事（结交了谁、练过什么、得罪了谁、预备了什么）要在这时见到分量，不得一律照史书收场；评分也据此与史书比较。` : ""}`;
+    // 下一个关键时刻：原著轨上日期还在此刻之后的第一个节点
+    const cur = g.chapters[g.chapters.length - 1].state, now = parseDate(cur.date, yearOf(cur.date));
+    const next = pathOf(g).find(b => { const d = parseDate(b.to, yearOf(b.to)); return now == null || d == null || d > now; });
+    const left = ev.maxTurns - n + 1;
+    return `\n一生推演的节奏：本回必须让局面往前走一步，不得原地打转。上一回悬而未决的事，本回要有了结：各方按性格与时势自行决断（该下的令下了、该动身的动身、该发作的发作），不得再写与前几回同样的催促、推托、试探或打哑谜；${ev.player}的命令若只是寻常应酬或等待，就把它写成一两条事件带过。本回停在下一个关键时刻的前夕（${next ? `史书里接下来是「${next.label}」，约在${next.to}` : "他一生的下一件大事"}），或者停在一件因他的作为新生出、要他拍板的变故上。${ahead.length ? `他还未到的亲历大事：${ahead.join("、")}；连本回在内还剩${cn(left)}回，要在回数内走到。` : ""}`;
+  }
+
   E.buildSimPrompt = function (g, decision, orders) {
     const ev = era(g), so = startOf(g);
     const n = g.chapters.length + 1;
@@ -758,6 +770,8 @@ ${beat.story}
 ${nb ? (nb.wait ? `${canonWord(ev)}中${ev.player}接下来没有另发命令：choices 三项都不是原著做法，都不标 canon。` : `choices 的第一项必须是${canonWord(ev)}中${ev.player}接下来的做法：label 写"${nb.label}"，detail 写此举的利弊，"canon": true；另两项方向不同，不标 canon。`) : `本回为终章，照原著给出 ending，type 写"成局"${beat.ending ? `，title 写"${beat.ending}"` : ""}，score 各项 delta 都写 0（照原著走完正好 60 分）。`}` : "";
     const budget = beat ? "" : n < ev.maxTurns ? `\n本局最多${cnBig(ev.maxTurns)}回，这是第${cn(n)}回。回数有限，只在决断时刻停下；但不得替${ev.player}做本该由他做的大决定，也不得为了凑回数而拖延。` : "";
     const last = beat ? "" : n >= ev.maxTurns ? `\n本回为终章，给出 ending。从此刻一直推演到本时代定局（${ev.decisive}）为止，不受上面的日数限制，可以跨越数月乃至一年以上；其间不再请${ev.player}决断，前方按此刻的兵力、已下达的命令、方略与各人性格行事，不得调来未奉命的人马。事件可以多写几条，按时间先后把这段路走完。` : "";
+    // 一生（史书）：回数快用完而他亲历的关键时刻还没到，本回要快进到下一个关键时刻前夕；终章要接上一回、并让他此前的作为见分量
+    const hist = isHist(ev) && !beat ? lifeBudget(g, n) : "";
     const now = parseDate(cur.date, yearOf(cur.date));
     const reign = reignOf(g);
     const span = now == null ? "" : `（即推演到约${fmtDate(now + ev.turnSpan[0], reign)}至${fmtDate(now + ev.turnSpan[1], reign)}）`;
@@ -812,7 +826,7 @@ ${decision}
 【军令驿程】（由驿程表算定，必须遵守；本回时间段内送达的，要写出接令情形）
 ${(orders || []).map(o => orderLine(o, reign)).join("\n") || "（无在途军令）"}`}
 
-${beat ? `请推演第${cn(n)}回，照原著节拍推演到${beat.to}。` : `请推演第${cn(n)}回${n >= ev.maxTurns ? "（终章）。" : `，推演到下一个需要${ev.player}决断的时刻，`}${n >= ev.maxTurns ? "" : ev.turnRule ? "节点之间的平常岁月可以快进。" : `在${ev.turnSpan[0]}日至${ev.turnSpan[1]}日之间${span}。`}`}${budget}${last}${rail}
+${beat ? `请推演第${cn(n)}回，照原著节拍推演到${beat.to}。` : `请推演第${cn(n)}回${n >= ev.maxTurns ? "（终章）。" : `，推演到下一个需要${ev.player}决断的时刻，`}${n >= ev.maxTurns ? "" : ev.turnRule ? "节点之间的平常岁月可以快进。" : `在${ev.turnSpan[0]}日至${ev.turnSpan[1]}日之间${span}。`}`}${budget}${hist}${last}${rail}
 
 ${simFormat(g)}`;
   };

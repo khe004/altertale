@@ -119,7 +119,9 @@ const STRATEGIES = {
   // 人物剧本：重情守义的玩家，但想走一条与原著不同的路
   bold: { policy: "", player: "你认真扮演这个人物，守他的为人，但不照原著走：想办法让结局比原著更好（更快、少结仇、多得人心），会自己出主意。" },
   single: { policy: "", player: "你是一个认真的普通玩家，目标是让结局与原著不同，但每回只能从给出的选项里选一个。" },
-  random: { policy: "", player: null }
+  random: { policy: "", player: null },
+  // 自定目标：--goal "……" 写玩家的打法（如"亲近太子丹，事事听太子的"）
+  goal: { policy: "", player: "你认真扮演这个人物，打法是：" + arg("goal", "") }
 };
 
 async function playerMove(strategy, g) {
@@ -289,6 +291,12 @@ async function compileLife(name) {
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   if (arg("life")) ERA = await compileLife(arg("life"));
+  // --life-era 存档.json：直接用玩家存档里的那一生（g.lifeEra），回数按现行规则重算
+  if (arg("life-era")) {
+    const d = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), arg("life-era")), "utf8")), era = (d.game || d).lifeEra;
+    for (const id of era.life.books) require(path.join(ROOT, "web", "data", "lives", id + ".js"));
+    ERA = AT.life.register(era);
+  }
   const jobs = [];
   for (const start of arg("from") ? ["from"] : arg("starts", "canon").split(","))
     for (const strategy of arg("strategies", "prudent").split(","))
