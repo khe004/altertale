@@ -1521,7 +1521,7 @@ async function lifeShow(p, note) {
   if (lifePick.who !== p) return;
   lifePick.loading = false; lifePick.error = "";
   const card = $("#lifeCard"); if (!card) return;
-  card.innerHTML = `<p class="rp-m">${esc(note)}</p>` + renderLifeCard();
+  card.innerHTML = (note ? `<p class="rp-m">${esc(note)}</p>` : "") + renderLifeCard();
   bindLifeCard();
   const b = $("#lifeRoll"); if (b) b.textContent = "重抽一人";
   window.scrollTo(0, (card.getBoundingClientRect().top + window.scrollY) - 80);
@@ -1629,6 +1629,11 @@ function renderIntro() {
           <select id="lifePull" title="离开史书的路之后，史书把这一生往回拉的力度">${Object.entries(AT.engine.PULL).map(([k, v]) => `<option value="${k}"${k === lifePick.pull ? " selected" : ""}>收束：${esc(v)}</option>`).join("")}</select>
           <button class="ui-btn" id="lifeRoll" type="button">${lifePick.who ? "重抽一人" : "抽一人"}</button>
           <span class="rp-m" id="lifeCount"></span>
+        </div>
+        <div class="life-ctl">
+          <input id="lifeName" list="lifeNames" placeholder="或者输入人名，直接选人" autocomplete="off" style="flex:1;min-width:10em">
+          <datalist id="lifeNames"></datalist>
+          <button class="ui-btn" id="lifeChoose" type="button">选此人</button>
         </div>
         <p class="rp-m" id="lifePullNote">${PULL_NOTE[lifePick.pull]}</p>
         <div id="lifeCard">${renderLifeCard()}</div>
@@ -1938,6 +1943,18 @@ function bindIntro() {
     };
     $("#lifeRole").onchange = e => { lifePick.role = e.target.value; count(); };
     $("#lifePull").onchange = e => { lifePick.pull = e.target.value; $("#lifePullNote").textContent = PULL_NOTE[lifePick.pull]; };
+    // 直接选人：输入框联想主池（试点池载入后也算），找不到时先载入试点池再找
+    const names = () => { const seen = new Set(); $("#lifeNames").innerHTML = [...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => !seen.has(r[0]) && seen.add(r[0])).map(r => `<option value="${esc(r[0])}">${esc(`${r[2] || ""} ${r[8] || ""}`.trim().slice(0, 40))}</option>`).join(""); };
+    names();
+    const choose = async () => {
+      const name = $("#lifeName").value.trim(); if (!name) return;
+      let p = AT.life.find(name);
+      if (!p && !AT.lives.pilot) { $("#lifeCount").textContent = "查找中…"; try { await lifeScript("pilot"); names(); } catch (x) {} p = AT.life.find(name); }
+      if (!p) { $("#lifeCount").textContent = `名单里没有「${name}」（只收亲历两件以上大事的人）`; return; }
+      count(); lifeShow(p, "");
+    };
+    $("#lifeChoose").onclick = choose;
+    $("#lifeName").onkeydown = e => { if (e.key === "Enter") choose(); };
     $("#lifeRoll").onclick = async () => {
       const p = AT.life.pick(lifePick, Math.random, lifePick.who && lifePick.who.name);
       if (!p) return;
