@@ -1,5 +1,5 @@
 {
- "total": 105.4208,
+ "total": 105.673,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -384,6 +384,12 @@
    "args": "--life-era playtest-out/sz-t1.json --from playtest-out/sz-t1.json --starts life --strategies canon --turns 2 --parallel 1 --label sz2",
    "calls": 3,
    "usd": 0.2436
+  },
+  {
+   "date": "2026-12-05 07:02",
+   "args": "--life-era playtest-out/sz2-t2.json --from playtest-out/sz2-t2.json --starts life --strategies canon --turns 3 --narrate 2 --parallel 1 --label sz3",
+   "calls": 3,
+   "usd": 0.2522
   }
  ]
 }

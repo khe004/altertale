@@ -554,6 +554,8 @@ ${titleTable(ev, ad, n => n === ev.player || (material || "").includes(n), g)}`;
   };
   // 随机一生：下一节点离本拍结束还远（半年以上），★ 选项要先写眼下的应对，不能直接写多年后的事
   const farBeat = (ev, beat, nb) => { if (!isHist(ev)) return false; const a = parseDate(beat.to, yearOf(beat.to)), b = parseDate(nb.to, yearOf(nb.to)); return a != null && b != null && b - a > 180; };
+  // 随机一生：本拍从此刻到 beat.to 跨一年以上，事件与正文都要交代中间几年
+  const longBeat = (g, beat) => { if (!isHist(era(g))) return false; const cur = g.chapters[g.chapters.length - 1].state, a = parseDate(cur.date, yearOf(cur.date)), b = parseDate(beat.to, yearOf(beat.to)); return a != null && b != null && b - a > 360; };
   const nextBeat = g => railBeat(g) && pathOf(g)[g.chapters.length] || null;
   // 这道命令是否与原著做法相同：选了 ★ 选项；原著不另发令而玩家也不发令；或快速档判定本质相同（verdict）
   E.matchesCanon = function (g, decision, verdict) {
@@ -824,7 +826,7 @@ ${pick.slice(1)}${pullOf(g) === "tight" ? `${ev.player}若下了这样的命令�
 
 【原著节拍】${ev.player}这道命令与${canonWord(ev)}中的做法相同，本回照原著推演。${canonWord(ev)}中接下来是：
 ${beat.story}
-要求：本回推演到${beat.to}为止，不适用推演原则第7、9条的节奏。上面写到的事件、结果、人物去留与时间都照原著；你可以补充细节、人物言行和其他各方的动静，但不得改变结果，也不得写出下一段的事。canon 里把这些报为"已发生"（细节有出入可报"变形发生"）：${beat.fulfills.join("、") || "（无）"}。
+要求：本回推演到${beat.to}为止，不适用推演原则第7、9条的节奏。上面写到的事件、结果、人物去留与时间都照原著；你可以补充细节、人物言行和其他各方的动静，但不得改变结果，也不得写出下一段的事。${longBeat(g, beat) ? `本回跨越多年：events 先接上一回${ev.player}的所为（它怎样了结），再照史书按年写出其间他本人的经历三至五条（如守制、服除、授官、迁转、家中变故，官职地名写实），然后才写上面这一段的事。` : ""}canon 里把这些报为"已发生"（细节有出入可报"变形发生"）：${beat.fulfills.join("、") || "（无）"}。
 ${nb ? (nb.wait ? `${canonWord(ev)}中${ev.player}接下来没有另发命令：choices 三项都不是原著做法，都不标 canon。` : farBeat(ev, beat, nb) ? `choices 的第一项是${canonWord(ev)}中${ev.player}接下来的走法，"canon": true。史书里他的下一件大事要到约${nb.to}，离此刻还远，他此刻也想不到：label 只写他眼下照史书怎样应对本回末的局面，二十字以内，不得提到多年以后的事（人名、法令、官职、事件一概不提）；detail 写此举的利弊，末尾写"照此走下去，下一回直接到${nb.to}前后"。另两项方向不同，都要针对本回末的局面，不标 canon。` : `choices 的第一项必须是${canonWord(ev)}中${ev.player}接下来的做法：label 写"${nb.label}"，detail 写此举的利弊，"canon": true；另两项方向不同，不标 canon。`) : `本回为终章，照原著给出 ending，type 写"成局"${beat.ending ? `，title 写"${beat.ending}"` : ""}，score 各项 delta 都写 0（照原著走完正好 60 分）。`}` : "";
     const fin = n >= capOf(g), flex = isHist(ev) && flexAt(g, n);
     const budget = beat || flex ? "" : !fin ? `\n本局最多${cnBig(capOf(g))}回，这是第${cn(n)}回。回数有限，只在决断时刻停下；但不得替${ev.player}做本该由他做的大决定，也不得为了凑回数而拖延。` : "";
@@ -1744,6 +1746,7 @@ ${problems.map(p => "- " + p).join("\n")}
 
   /* ───────── 说书：把已定之事写成文字 ───────── */
 
+  const longSpan = (g, i) => { if (!isHist(era(g)) || !g.chapters[i - 1]) return false; const a = g.chapters[i - 1].state.date, b = g.chapters[i].state.date, x = parseDate(a, yearOf(a)), y = parseDate(b, yearOf(b)); return x != null && y != null && y - x > 360; };
   E.buildNarratePrompt = function (g, i) {
     const ev = era(g), so = startOf(g);
     const s = g.chapters[i].state, prev = g.chapters[i - 1];
@@ -1775,7 +1778,8 @@ ${tail || "（无）"}
 【${isPersona(g) ? `${ev.player}上一回所为` : `${ev.player}上一回的命令`}】
 ${(prev && prev.decision) || "（无）"}
 
-【本回时间】${s.date}
+【本回时间】${s.date}${longSpan(g, i) ? `
+本回跨越多年（上一回止于${prev.state.date}）：开篇先接上一回结尾，写${ev.player}上一回所为怎样了结，再按年份简要交代其间几年的经历（照下面的事件，各一两句），然后才进入本回的主场面；篇幅可以放宽到一千至一千三百字。` : ""}
 
 【本回已定之事】（按时间先后）
 ${JSON.stringify(events)}
