@@ -1,6 +1,6 @@
 // 书架：把一局的正文整理成一篇可以回头再读的文章，存在页面里。
 // claude.ai 上存进 db（每人私有的 data/users/<id>/…，换设备、清浏览器都还在）；本地运行时存 localStorage。
-// 一局一篇（game.storyId），重存覆盖同一篇。正文按块分段存，单个文档不超过 db 的 256 KiB 上限。
+// 只收完本：打到结局才上架，书名是「主角-终局判词」。同一局走到不同结局（另作决断、接着打下一时代）各成一本；同一条路重存不重复。正文按块分段存，单个文档不超过 db 的 256 KiB 上限。
 (function () {
   "use strict";
   const G = typeof window !== "undefined" ? window : globalThis;
@@ -41,9 +41,14 @@
     const names = [...new Set(segs.filter(s => (s.chapters || []).length).map(s => E.era(s).name))];
     const first = E.era(segs[0]), s0 = segs[0];
     const start = s0.start === "inherited" ? null : (first.starts || {})[s0.start];
-    const title = names.length > 1 ? `${names[0]}至${names[names.length - 1]}` : names[0] || "无名";
-    const sub = [start ? `起于「${start.label}」` : "", names.length > 1 ? `历${E.cn(names.length)}个时代` : "", `${E.cn(chapters)}回`].filter(Boolean).join(" · ");
-    return { id: g.storyId, title, sub, eras: names, chapters, chars, end, blocks };
+    const last = E.era(segs[segs.length - 1]);
+    const hero = last.player || first.player || "";
+    const title = end && end.title ? `${hero ? hero + "-" : ""}${end.title}` : names.length > 1 ? `${names[0]}至${names[names.length - 1]}` : names[0] || "无名";
+    const sub = [names.length > 1 ? `${names[0]}至${names[names.length - 1]}` : names[0], start ? `起于「${start.label}」` : "", `${E.cn(chapters)}回`].filter(Boolean).join(" · ");
+    // 一条路一本：局号 + 历代命令与结局的指纹
+    const path = segs.map(s => (s.chapters || []).map(c => c.decision || "").join("|") + "#" + (((s.chapters || []).at(-1) || {}).state || {}).ending?.title).join("/");
+    let h = 0; for (let i = 0; i < path.length; i++) h = (h * 31 + path.charCodeAt(i)) | 0;
+    return { id: `${g.storyId}-${(h >>> 0).toString(36)}`, title, sub, eras: names, chapters, chars, end, blocks };
   }
 
   // 内容指纹：同一局没变就不重写
@@ -124,8 +129,14 @@
   }
   const has = id => !!(cache && cache.some(x => x.id === id));
 
-  // 收进书架（或更新）：返回 { changed }
+  // 完本：这一时代打到了结局。nextEra 为空就是这条世界线到头了（自动上架）；还能接下一时代的，要玩家点「就此完本」
+  const ended = g => !!(g && g.chapters && g.chapters.length && (g.chapters.at(-1).state || {}).ending);
+  const final = g => ended(g) && !E.nextEra(g);
+  const idOf = g => (g.storyId ? build(g).id : null);
+
+  // 收进书架：只收完本；同一条路已在就只在内容变了时重写。返回 { changed, article }
   async function put(g) {
+    if (!ended(g)) throw new Error("unfinished");
     if (!g.storyId) g.storyId = newId();
     const a = build(g);
     if (!a.chapters) throw new Error("empty");
@@ -156,5 +167,5 @@
     return L.join("\n");
   }
 
-  AT.shelf = { build, split, put, get, del, list, has, toText, open, backend: () => backend && backend.kind };
+  AT.shelf = { build, split, ended, final, idOf, put, get, del, list, has, toText, open, backend: () => backend && backend.kind };
 })();

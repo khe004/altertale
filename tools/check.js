@@ -195,6 +195,7 @@ console.log("\n== 书架 ==");
     const texts = new Set(a.blocks.filter(b => b.k === "ch").map(b => b.text).filter(Boolean));
     for (const c of all) if (c.text && !texts.has(c.text)) fail(`${f}：「${c.title}」没进文章`);
     for (const part of AT.shelf.split(a.blocks)) if (Buffer.byteLength(JSON.stringify({ blocks: part })) > 250 * 1024) fail(`${f}：一段超过 250 KiB`);
+    if (AT.shelf.ended(g) && !/-/.test(a.title)) fail(`${f}：完本书名没带判词（${a.title}）`);
     AT.shelf.toText(a);
     n++;
   }

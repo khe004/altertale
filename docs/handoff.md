@@ -21,7 +21,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: <当前会话链接>
   ```
-- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 119，随机一生宽松离轨后回数可长可短（最多多四回）），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
+- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 120，书架只收完本、书名带终局判词），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
 - 发布：`file_path` = `web/index.html`，`url` 填上面的链接，`files` 映射：
   `data/characters.js`、`data/background.js`、`data/eras/ruchuan.js`、`data/eras/hanzhong.js`、`data/eras/jingzhou.js`、`data/eras/fujingzhou.js`、`data/eras/beifa.js`、`data/eras/yiling.js`、`data/eras/dongxi.js`、`data/eras/kongming.js`、`data/eras/nanzheng.js`、`data/eras/qishan.js`、`data/eras/zaichu.js`、`data/eras/wuzhang.js`、`data/eras/guanzhong.js`、`data/eras/qianli.js`、`engine.js` → 对应的 `web/...` 文件。
   新对话第一次发布会被拒（"没读过已发布内容"）：先用 Artifact `read` + `path` 读回被点名的文件，确认与上一个提交一致后再发。
@@ -62,10 +62,10 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - 身份（Version 109 起）：抽签池每人第 10 列为身份（0 臣将文士、1 君主、2 后妃），名单手写在 `tools/import-huaxia.mjs` 的 RULERS、CONSORTS。池里君主约四成，不限身份时君主按 0.35 折算权重，抽中约两成。
 - 地图底图（Version 108 起）：`web/data/lives/geo.js` 是华夏舆图 basemaps/china 的今地级区拼块（拓扑简化，约 380 KB，进游戏才载入）、河流、湖泊；分卷包的 `terr` 是该卷各拼块归哪个种子点、种子点随时间归哪方。`AT.life.basemap(era, 公历年)` 画海陆、当时疆域（按当回日期）、海岸、疆界、河湖；投影存在 `era.proj`，早先存档按地点坐标反推。
 
-## 书架（Version 112 起）
+## 书架（Version 112 起，Version 120 改为只收完本）
 
-- 顶栏「书架」（原「导出」）：把一局整理成文章（`web/shelf.js`，`AT.shelf.build`）：各时代成卷、每回一章（没写成文字的回列当回已知之事）、章末附当时的命令（长的折叠）、时代之间的「其间数年」、卷末结局。一局一篇，按 `game.storyId`（首次收进时生成，过渡时沿用）。
-- 收进书架后，`save()` 之后约 4 秒自动同步（内容指纹没变不写）；一个时代打完自动收进；在书架里删掉当前这一局的文章则 `game.shelfOff`，不再自动收。回到某回另作决断后，文章跟着现在的故事走（不另存旧路）。
+- 顶栏「书架」（原「导出」）：把一局整理成文章（`web/shelf.js`，`AT.shelf.build`）：各时代成卷、每回一章（没写成文字的回列当回已知之事）、章末附当时的命令（长的折叠）、时代之间的「其间数年」、卷末结局。只收完本（作者定，2026-12-05）：打到结局才上架，书名「主角-终局判词」（如「岳飞-饮恨风波」，主角取最后一个时代的 `player`）。书的编号 = `game.storyId` + 历代命令与结局标题的指纹：同一局走到不同结局（另作决断、接着打下一时代）各成一本，同一条路重存不重复。
+- 世界线到头（有结局且 `E.nextEra` 为空）时，`save()` 之后约 4 秒自动上架；一个时代打完但还能接下一时代的，书架里有「就此完本，收进书架」。已上架的那本内容变了（结局后才写成某回文字）就更新。删掉某本则 `game.shelfOff` 记那本编号，不再自动收它。Version 112 时收进的未完本编号是旧式的（只有 storyId），留着由作者自己删。
 - 存储：claude.ai 上用 db 的私有路径 `data/users/<用户id>/<storyId>`（目录信息）+ `…/<storyId>/p/<n>`（正文分段，每段约 15 万字节以内，db 单文档上限 256 KiB）；只有本人看得到，换设备也在。本地运行（无 `window.claude`）存 localStorage `altertale-shelf`。
 - 阅读页：目录、下载文本（.txt，走 downloads）、删除（点两次）。存档 JSON 导出挪到书架里「导出存档文件」（开局页「导出这一局」照旧）。
 - 发布时 `files` 要加 `shelf.js`。`tools/check.js` 第 5 部分：全部样本都能整理成文章、写成的每一回都在、分段不超上限。
