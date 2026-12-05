@@ -825,7 +825,7 @@ ${pick.slice(1)}${pullOf(g) === "tight" ? `${ev.player}若下了这样的命令�
 【原著节拍】${ev.player}这道命令与${canonWord(ev)}中的做法相同，本回照原著推演。${canonWord(ev)}中接下来是：
 ${beat.story}
 要求：本回推演到${beat.to}为止，不适用推演原则第7、9条的节奏。上面写到的事件、结果、人物去留与时间都照原著；你可以补充细节、人物言行和其他各方的动静，但不得改变结果，也不得写出下一段的事。canon 里把这些报为"已发生"（细节有出入可报"变形发生"）：${beat.fulfills.join("、") || "（无）"}。
-${nb ? (nb.wait ? `${canonWord(ev)}中${ev.player}接下来没有另发命令：choices 三项都不是原著做法，都不标 canon。` : farBeat(ev, beat, nb) ? `choices 的第一项是${canonWord(ev)}中${ev.player}接下来的走法，"canon": true。史书里他的下一件大事「${nb.label}」要到约${nb.to}，离此刻还远：label 不得只写那件远事，要先写他眼下照史书怎样应对本回末的局面，再用"此后……"点出那件事，二十五字以内；detail 写此举的利弊，并说明照此走下去，下一回直接到${nb.to}前后。另两项方向不同，都要针对本回末的局面，不标 canon。` : `choices 的第一项必须是${canonWord(ev)}中${ev.player}接下来的做法：label 写"${nb.label}"，detail 写此举的利弊，"canon": true；另两项方向不同，不标 canon。`) : `本回为终章，照原著给出 ending，type 写"成局"${beat.ending ? `，title 写"${beat.ending}"` : ""}，score 各项 delta 都写 0（照原著走完正好 60 分）。`}` : "";
+${nb ? (nb.wait ? `${canonWord(ev)}中${ev.player}接下来没有另发命令：choices 三项都不是原著做法，都不标 canon。` : farBeat(ev, beat, nb) ? `choices 的第一项是${canonWord(ev)}中${ev.player}接下来的走法，"canon": true。史书里他的下一件大事要到约${nb.to}，离此刻还远，他此刻也想不到：label 只写他眼下照史书怎样应对本回末的局面，二十字以内，不得提到多年以后的事（人名、法令、官职、事件一概不提）；detail 写此举的利弊，末尾写"照此走下去，下一回直接到${nb.to}前后"。另两项方向不同，都要针对本回末的局面，不标 canon。` : `choices 的第一项必须是${canonWord(ev)}中${ev.player}接下来的做法：label 写"${nb.label}"，detail 写此举的利弊，"canon": true；另两项方向不同，不标 canon。`) : `本回为终章，照原著给出 ending，type 写"成局"${beat.ending ? `，title 写"${beat.ending}"` : ""}，score 各项 delta 都写 0（照原著走完正好 60 分）。`}` : "";
     const fin = n >= capOf(g), flex = isHist(ev) && flexAt(g, n);
     const budget = beat || flex ? "" : !fin ? `\n本局最多${cnBig(capOf(g))}回，这是第${cn(n)}回。回数有限，只在决断时刻停下；但不得替${ev.player}做本该由他做的大决定，也不得为了凑回数而拖延。` : "";
     const last = beat ? "" : flex ? `\n若本回为终章，ending 的推演从此刻一直走到他一生的定局，不受上面的日数限制，其间不再请${ev.player}决断。` : fin ? `\n本回为终章，给出 ending。从此刻一直推演到${isHist(ev) ? `他一生的定局为止：或者身死、下狱、失势（如${ev.decisive}），或者大局已定、他此后的走向已经看得清（功成受封、割据一方、退隐、远走他乡之类）就可以收束，不必为了收场把他写死，也不必写到史书里他的卒年` : `本时代定局（${ev.decisive}）为止`}，不受上面的日数限制，可以跨越数月乃至一年以上；其间不再请${ev.player}决断，前方按此刻的兵力、已下达的命令、方略与各人性格行事，不得调来未奉命的人马。事件可以多写几条，按时间先后把这段路走完。` : "";
@@ -1056,7 +1056,7 @@ ${simFormat(g)}`;
       for (const c of old) delete c.canon;
       if (!nb.wait) {
         // 下一节点还远时，★ 是模型写的「眼下照史书的应对，此后……」那一项
-        const far = farBeat(era(g), railBeat(g) || {}, nb) && (marked || old.find(c => /此后/.test(c.label) || /下一回直接到/.test(c.detail || "")));
+        const far = farBeat(era(g), railBeat(g) || {}, nb) && (marked || old.find(c => /下一回直接到/.test(c.detail || "")));
         const star = far || old.find(c => c.label === nb.label) || { label: nb.label, detail: nb.detail || "" };
         star.canon = true;
         s.choices = [star, ...old.filter(c => c !== star)].slice(0, 3);
