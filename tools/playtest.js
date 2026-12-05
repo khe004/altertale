@@ -170,8 +170,8 @@ ${ev.player}知道的事：${E.knownFacts(st, ev.player).map(f => f.what).join("
 // 打一个时代；--continue 时，成局后过渡到下一时代接着打
 async function playEra(g, strategy, tag, result, write) {
   // --turns N：只打 N 回就停（复现某局的前几回）
-  const cap = Math.min(E.era(g).maxTurns, +arg("turns", "99")) + 1;
-  while (!g.chapters[g.chapters.length - 1].state.ending && g.chapters.length < cap) {
+  const cap = () => Math.min(E.turnCap(g), +arg("turns", "99")) + 1;  // 宽松离轨后回数可延长，每回重算
+  while (!g.chapters[g.chapters.length - 1].state.ending && g.chapters.length < cap()) {
     let decision = await playerMove(strategy, g);
     // 选项自带拆好的行程（网页点选项时也不再拆令）；亲手写的才调拆令
     const picked = (g.chapters[g.chapters.length - 1].state.choices || []).find(c => c.label === decision);

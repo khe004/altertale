@@ -1,5 +1,5 @@
 {
- "total": 99.536,
+ "total": 102.9562,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -342,6 +342,24 @@
    "args": "补记：岳飞直捣黄龙测试并行被覆盖的 3 局（huanglong1 0.61、hl2a 0.19、hl2d 0.19，按日志）",
    "calls": 0,
    "usd": 0.99
+  },
+  {
+   "date": "2026-12-05 00:22",
+   "args": "--life 岳飞 --life-from playtest-out/life-岳飞-compile-v3.json --from playtest-out/yf-t10.json --starts life --strategies goal --goal 直捣黄龙：趁金人败盟、兀术新败，抗命不班师，渡河北伐直取燕云、黄龙府，并且自己活下来。要果断：联络韩世忠、刘锜等同进，结河北忠义社与太行义军，先取汴京与河北就地筹粮，不靠朝廷粮饷；朝廷召回、夺兵权一律不奉，不交兵、不归朝；但也不反宋、不自立 --parallel 1 --player-model sonnet --label flex2",
+   "calls": 1,
+   "usd": 0.0063
+  },
+  {
+   "date": "2026-12-05 00:22",
+   "args": "--life 岳飞 --life-from playtest-out/life-岳飞-compile-v3.json --from playtest-out/yf-t10.json --pull loose --starts life --strategies goal --goal 直捣黄龙：趁金人败盟、兀术新败，抗命不班师，渡河北伐直取燕云、黄龙府，并且自己活下来。要果断：联络韩世忠、刘锜等同进，结河北忠义社与太行义军，先取汴京与河北就地筹粮，不靠朝廷粮饷；朝廷召回、夺兵权一律不奉，不交兵、不归朝；但也不反宋、不自立 --parallel 1 --player-model sonnet --label flex2",
+   "calls": 21,
+   "usd": 1.6239
+  },
+  {
+   "date": "2026-12-05",
+   "args": "补记：岳飞宽松延长回数测试 flex1（并行被覆盖，按日志）",
+   "calls": 0,
+   "usd": 1.79
   }
  ]
 }

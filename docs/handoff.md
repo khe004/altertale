@@ -21,7 +21,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: <当前会话链接>
   ```
-- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 118，随机一生终章可停在大局已定、不必写死），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
+- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 119，随机一生宽松离轨后回数可长可短（最多多四回）），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
 - 发布：`file_path` = `web/index.html`，`url` 填上面的链接，`files` 映射：
   `data/characters.js`、`data/background.js`、`data/eras/ruchuan.js`、`data/eras/hanzhong.js`、`data/eras/jingzhou.js`、`data/eras/fujingzhou.js`、`data/eras/beifa.js`、`data/eras/yiling.js`、`data/eras/dongxi.js`、`data/eras/kongming.js`、`data/eras/nanzheng.js`、`data/eras/qishan.js`、`data/eras/zaichu.js`、`data/eras/wuzhang.js`、`data/eras/guanzhong.js`、`data/eras/qianli.js`、`engine.js` → 对应的 `web/...` 文件。
   新对话第一次发布会被拒（"没读过已发布内容"）：先用 Artifact `read` + `path` 读回被点名的文件，确认与上一个提交一致后再发。
@@ -164,3 +164,4 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - 宽松：只在离轨（`g.rail === false`）后起作用。原著事件池不再列、canon 报 []；背景大事只取到离轨那一回的日期为止；节奏不再瞄准史书下一站；终章与评分不参照史书（以离轨时处境为 60 分）。
 - 紧：推演原则第 3 条加「史书大势很重」，一次抉择不足以改命；终章大体照史书收场，除非一连几回下足功夫。
 - playtest：`--pull loose|tight`。
+- 宽松离轨后回数是个范围（Version 119，engine.js `E.turnCap`、`flexAt`）：原定回数前两回起，大局已定即可给 ending；还有未见分晓的大事就接着打，最多多 4 回。延长的回合必须让那件大事明显推进，连两回无分晓就要分胜负。
