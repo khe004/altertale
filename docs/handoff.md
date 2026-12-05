@@ -165,3 +165,9 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - 紧：推演原则第 3 条加「史书大势很重」，一次抉择不足以改命；终章大体照史书收场，除非一连几回下足功夫。
 - playtest：`--pull loose|tight`。
 - 宽松离轨后回数是个范围（Version 119，engine.js `E.turnCap`、`flexAt`）：原定回数前两回起，大局已定即可给 ending；还有未见分晓的大事就接着打，最多多 4 回。延长的回合必须让那件大事明显推进，连两回无分晓就要分胜负。
+
+## 随机一生：西方人物与西方文风（试点，未上网页）
+
+- 数据：华夏舆图姊妹篇西方舆图（huaxia_map `YUTU_SERIES=series/west node build-series.mjs`），`node tools/import-west.mjs` 写出 `web/data/lives/west/`（AT.lives.west，416 人，卷 id 为 `west/<卷>`，暂无底图与疆域，不进随机抽签）。
+- 行末多一位文明标记 `west`，编纂后存为 `era.life.civ`。engine.js `westNarrate`：仿普鲁塔克（公元 500 年前）或茨威格、大仲马（之后）的中译本，章名代替回目，称谓用当地头衔。华夏人物与三国线提示逐字不变。
+- playtest：`--life 恺撒 --narrate 3` 可顺带写出前几回正文看文风。

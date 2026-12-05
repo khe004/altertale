@@ -2,7 +2,7 @@
 // 依赖 AT.lives（抽签池，index.js）与 AT.lifeBooks（分卷包，按需载入）。
 (function (AT) {
   const L = AT.life = {};
-  const P = row => ({ name: row[0], zi: row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8], role: ["臣将文士", "君主", "后妃"][row[9] || 0] });
+  const P = row => ({ name: row[0], zi: row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8], role: ["臣将文士", "君主", "后妃"][row[9] || 0], ...(row[10] ? { civ: row[10] } : {}) });
   L.person = P;
 
   // 体量：小人物 5～9 件，大人物 10 件以上
@@ -26,7 +26,7 @@
     for (const r of pool) { x -= w(r); if (x < 0) return P(r); }
     return P(pool[pool.length - 1]);
   };
-  L.find = name => { const r = AT.lives.people.find(r => r[0] === name) || (AT.lives.pilot || []).find(r => r[0] === name); return r ? P(r) : null; };
+  L.find = name => { const r = AT.lives.people.find(r => r[0] === name) || (AT.lives.pilot || []).find(r => r[0] === name) || (AT.lives.west || []).find(r => r[0] === name); return r ? P(r) : null; };
   L.book = id => AT.lives.books.find(b => b[0] === id);
   L.missing = p => p.books.filter(id => !AT.lifeBooks[id]);
 
@@ -149,7 +149,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
 要求：
 1. 先判断每个亲历事件里${p.name}的角色：主导（他自己的决断）、卷入（他人主导、他在场受其影响）、提及（他只是被提到，如诗文、评语、他人的经历里顺带一句）。"提及"的事件不当作他的经历，不进节拍。
 ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"关键节点"，按时间先后。其中史实节点覆盖主导与卷入的事件（fulfills 列入编号，story 照史）；其余为演绎节点：史书没写、但合乎他的身份、时势与同僚经历的时刻（如赴任途中、某场大事里他所处的位置、与上官同僚的交往、家中变故），label 以"演绎·"开头，fulfills 留空，story 写出细节，并在开头注明依据（如"据B3，他时任某职，当在军中"）。演绎节点不少于两个、不多于史实节点的两倍。节点的 label 写他此刻的做法（二十字以内，像他心里拿定的主意）；to 写推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；story 一百到二百五十字。最后一个节点的 to 是他去世（史书没写死因与年份的，按生卒或常理定，并在 story 里注明是演绎）。开局可以设在第一个演绎节点之前，让玩家早些上手。` : `2. 把主导与卷入的事件归成 4 到 10 个"关键节点"，每个节点是他一生中一个能拍板的时刻，按时间先后。节点的 label 写史实中他此刻的做法（二十字以内，像他心里拿定的主意，如"上疏力谏，请诛安禄山"）；to 写照史推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；fulfills 列入这一段发生的事件编号；story 写照史推演时这一段的经过（一百到二百五十字，只写史料里有的事，结果照史）。最后一个节点的 to 是他去世（或史料里他最后一件事之后的结局）。`}
-3. 开局（start）设在第一个节点的决断之前${M.thin ? "（第一个节点可以是演绎节点；此时 label 去掉“演绎·”三字作为第一个选项）" : ""}：写出此刻的局势、他的处境与三个选项，第一个选项就是第一个节点的 label（canon: true），另两项方向不同、各有代价，都合乎他的为人。text 是开篇的一回小说（半文半白，章回体，四百到六百字，结尾落到他要拿主意的时刻，不替他做决定），title 是这一回的回目（"第一回　"开头，对仗两句）。
+3. 开局（start）设在第一个节点的决断之前${M.thin ? "（第一个节点可以是演绎节点；此时 label 去掉“演绎·”三字作为第一个选项）" : ""}：写出此刻的局势、他的处境与三个选项，第一个选项就是第一个节点的 label（canon: true），另两项方向不同、各有代价，都合乎他的为人。${p.civ === "west" ? `text 是开篇的一章历史小说（仿西方史传与历史小说的通行中译本，用现代汉语书面语，不用章回体套话与文言虚词，四百到六百字，结尾落到他要拿主意的时刻，不替他做决定），title 是这一章的章名（"第一章　"开头，一个短语）。人物卡里的称呼与头衔用当时当地的（如执政官、元老、陛下、阁下、将军），不用中国的官名、表字与"主公"之类。` : `text 是开篇的一回小说（半文半白，章回体，四百到六百字，结尾落到他要拿主意的时刻，不替他做决定），title 是这一回的回目（"第一回　"开头，对仗两句）。`}
 4. 人物卡（cards）：${p.name}本人，以及开局与前两个节点里会出场的七到十四人；每人写此时的身份、旁人对他的称呼、阵营、性格、所求、底线、与${p.name}的关系，${M.thin ? "依据史料；史料没写的可按身份与时势合理补出，但不得虚构史书里没有的重要人物（家仆、随从、无名小吏除外）" : "只依据史料"}。
 5. 阵营（factions）：二到五方，键用一到两个字（如"唐""安"），值是全称；places 给每个地点标出开局时归哪一方。
 6. 死亡：写明史实中他的死因，kind 为"自然"（病死、老死，偏离后最多推迟数年）或"情节"（被杀、战死、自尽、刑死，前提改变就可以避开）。
@@ -276,7 +276,7 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
     const gauges = Object.keys(C.gauges || {}).length ? C.gauges : { "名望": ["名望", "此人的声望与士论"], "安危": ["安危", "此人的身家性命是否安稳：100 为安如泰山"], "所图": ["所图", "此人一生所求离实现还有多远"] };
     const bgBy = Object.fromEntries(arr(C.background).map(b => [b.id, b]));
     const era = {
-      id, kind: "persona", basis: "history", reign: "公元", life: { name: p.name, books: p.books, ...(M.thin ? { thin: true } : {}) },
+      id, kind: "persona", basis: "history", reign: "公元", life: { name: p.name, books: p.books, ...(M.thin ? { thin: true } : {}), ...(p.civ ? { civ: p.civ } : {}) },
       name: `${p.name}的一生`, title: `天命未定·${p.name}`,
       ref: `${p.name}的一生（${p.life || "生卒不详"}，${p.era}）`,
       tagline: C.tagline || L.plain(p.blurb), intro: C.intro || `这一局，你就是${p.name}本人。`,

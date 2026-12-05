@@ -1,5 +1,5 @@
 {
- "total": 102.9562,
+ "total": 104.963,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -360,6 +360,18 @@
    "args": "补记：岳飞宽松延长回数测试 flex1（并行被覆盖，按日志）",
    "calls": 0,
    "usd": 1.79
+  },
+  {
+   "date": "2026-12-05 02:03",
+   "args": "--life 恺撒 --starts life --strategies goal --goal 照自己的性格与抱负行事，关键时刻敢于冒险 --parallel 1 --player-model sonnet --turns 3 --narrate 3 --label west",
+   "calls": 14,
+   "usd": 1.0168
+  },
+  {
+   "date": "2026-12-05",
+   "args": "补记：--life 拿破仑 西方文风试点（并行被覆盖，按日志）",
+   "calls": 0,
+   "usd": 0.99
   }
  ]
 }

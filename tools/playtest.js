@@ -28,6 +28,7 @@ let ERA = arg("era", "jingzhou");
 // 随机一生：--life 人名 先编纂再开局（--life-from 编纂结果.json 复用上次的编纂，不再花钱）
 require(path.join(ROOT, "web", "data", "lives", "index.js"));
 require(path.join(ROOT, "web", "data", "lives", "pilot.js"));
+require(path.join(ROOT, "web", "data", "lives", "west", "index.js"));
 require(path.join(ROOT, "web", "life.js"));
 
 // Model, effort and token usage per role, filled from the CLI's JSON result.
@@ -37,7 +38,8 @@ const ROLES = {
   repair: { model: arg("model", "sonnet"), effort: arg("effort", "") },
   transition: { model: arg("model", "sonnet"), effort: arg("effort", "") },
   player: { model: arg("player-model", "haiku"), effort: arg("player-effort", "") },
-  compile: { model: arg("model", "sonnet"), effort: arg("effort", "") }
+  compile: { model: arg("model", "sonnet"), effort: arg("effort", "") },
+  narrate: { model: arg("narrate-model", "sonnet"), effort: "" }
 };
 const SIM_TAG = ROLES.sim.model + (ROLES.sim.effort ? "-" + ROLES.sim.effort : "");
 const usage = {};
@@ -234,6 +236,13 @@ async function runGame(start, strategy, n) {
         console.log(`    起点：${E.startOf(g).setup.replace(/\n/g, " ")}`);
         await playEra(g, strategy, tag, result, write);
       }
+    }
+    // --narrate N：打完后把前 N 回写成正文（看文风用；第一回的开篇由编纂写好）
+    for (let i = 1; i < Math.min(g.chapters.length, +arg("narrate", "0") + 1); i++) {
+      const c = g.chapters[i]; if (c.text) continue;
+      const out = E.splitStory(await claude(E.buildNarratePrompt(g, i), "narrate"));
+      c.title = out.title; c.text = out.text; write();
+      console.log(`[${tag}] 正文 ${out.title}（${out.text.length} 字）`);
     }
   } catch (e) {
     result.error = String(e.message || e);
