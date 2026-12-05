@@ -1,5 +1,5 @@
 {
- "total": 104.963,
+ "total": 105.1772,
  "runs": [
   {
    "date": "2026-10-07 ~ 2026-10-09",
@@ -372,6 +372,12 @@
    "args": "补记：--life 拿破仑 西方文风试点（并行被覆盖，按日志）",
    "calls": 0,
    "usd": 0.99
+  },
+  {
+   "date": "2026-12-05 06:47",
+   "args": "--life-era playtest-out/sz-t1.json --from playtest-out/sz-t1.json --starts life --strategies canon --turns 2 --parallel 1 --label sz",
+   "calls": 4,
+   "usd": 0.2142
   }
  ]
 }
