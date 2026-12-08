@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -156,4 +157,43 @@ test("MCP server exposes ui:// resource, entrypoints, bootstrap, and life loader
 
   await client.close();
   await server.close();
+});
+
+test("MCP server starts normally when invoked through a symlink", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-symlink-"));
+  const linkDir = path.join(tmp, "plugin-link");
+  const dataDir = path.join(tmp, "data");
+  await fs.symlink(PLUGIN_ROOT, linkDir);
+
+  const serverEntry = path.join(linkDir, "server", "index.mjs");
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [serverEntry, `--data-dir=${dataDir}`], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`timeout: stdout=${stdout} stderr=${stderr}`));
+    }, 5000);
+    child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
+    child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+    child.on("error", (e) => { clearTimeout(timer); reject(e); });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0 && !stdout.trim()) reject(new Error(`exit ${code}: ${stderr}`));
+      else resolve(stdout);
+    });
+    child.stdin.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1.0" } },
+      }) + "\n",
+    );
+  });
+
+  const msg = JSON.parse(out.trim().split("\n")[0]);
+  assert.equal(msg.result?.serverInfo?.name, "altertale");
 });
