@@ -59,10 +59,20 @@
     return parts;
   }
 
-  /* ───────── 存储：db 或 localStorage ───────── */
+  /* ───────── 存储：插件、db 或 localStorage ───────── */
   let backend = null;
   async function open() {
     if (backend) return backend;
+    if (G.AT_HOST && G.AT_HOST.shelf) {
+      backend = {
+        kind: "plugin",
+        async list() { return G.AT_HOST.shelf.list(); },
+        async get(id) { return G.AT_HOST.shelf.get(id); },
+        async put(a, meta) { return G.AT_HOST.shelf.put(a, meta); },
+        async del(id) { return G.AT_HOST.shelf.del(id); },
+      };
+      return backend;
+    }
     let db = null, uid = null;
     try {
       if (G.claude && typeof G.claude.use === "function") {

@@ -476,10 +476,12 @@ let gapDraft = "";
 let adviseIntent = "";
 // 军师拟令用快档（默认档，十来秒）还是精档（最强一档，约四十秒），记在本机
 const ADVISE_STORE = "altertale-advise-fast";
-let adviseFast = (() => { try { return localStorage.getItem(ADVISE_STORE) === "on"; } catch (e) { return false; } })();     // 请军师拟令时附上的打算（可选）
+const adviseFastKey = () => kvGet(ADVISE_STORE) === "on";
+let adviseFast = (() => { try { return adviseFastKey(); } catch (e) { return false; } })();     // 请军师拟令时附上的打算（可选）
 // 手令预检（谋士审阅）默认关闭，省一次调用；可在手令框下勾选打开，记在本机
 const CHECK_STORE = "altertale-order-check";
-let orderCheckOn = (() => { try { return localStorage.getItem(CHECK_STORE) === "on"; } catch (e) { return false; } })();        // 其间决断的手令草稿
+const checkKey = () => kvGet(CHECK_STORE) === "on";
+let orderCheckOn = (() => { try { return checkKey(); } catch (e) { return false; } })();        // 其间决断的手令草稿
 let orderCheck = null;    // 下令前预检的结果 { decision, verdict, issues }
 let advice = null;        // 军师拟令 { order, reasons }
 let ctl = null;
@@ -489,6 +491,24 @@ let narrating = -1;
 let showReport = false;
 let streamText = "";
 let llm = null;           // { kind, call(prompt, onText, signal) -> Promise<string> }
+let agyInfo = null;       // { source: "plugin"|"server", config, models }
+
+function kvGet(k) {
+  if (window.AT_HOST && typeof window.AT_HOST.kvGet === "function") return window.AT_HOST.kvGet(k);
+  try {
+    const raw = localStorage.getItem(k);
+    if (raw == null) return null;
+    try { return JSON.parse(raw); } catch (e) { return raw; }
+  } catch (e) { return null; }
+}
+function kvSet(k, v) {
+  if (window.AT_HOST && typeof window.AT_HOST.kvSet === "function") return window.AT_HOST.kvSet(k, v);
+  try { localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); } catch (e) {}
+}
+function kvDel(k) {
+  if (window.AT_HOST && typeof window.AT_HOST.kvDel === "function") return window.AT_HOST.kvDel(k);
+  try { localStorage.removeItem(k); } catch (e) {}
+}
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -497,6 +517,10 @@ const current = () => game.chapters[game.chapters.length - 1];
 
 function save() {
   if (game) shelfSync();
+  if (window.AT_HOST && typeof window.AT_HOST.kvSet === "function") {
+    try { kvSet(STORE_KEY, JSON.parse(JSON.stringify(game))); } catch (e) {}
+    return;
+  }
   let data;
   try { data = JSON.stringify(game); } catch (e) { return; }
   try { localStorage.setItem(STORE_KEY, data); }
@@ -507,7 +531,7 @@ function save() {
 }
 function load() {
   let g = null;
-  try { g = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); } catch (e) { return null; }
+  try { g = kvGet(STORE_KEY); } catch (e) { return null; }
   // 随机一生的时代是编纂出来的，存在存档里，读档时注册
   try { if (g && g.lifeEra && !AT.eras[g.era]) AT.life.register(g.lifeEra); } catch (e) {}
   return g;
@@ -525,9 +549,16 @@ async function exportGame(g, btn) {
 const stamp = () => { const d = new Date(), pad = n => String(n).padStart(2, "0"); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`; };
 const flashBtn = (btn, t) => { if (!btn) return; const o = btn.dataset.label || btn.textContent; btn.dataset.label = o; btn.textContent = t; setTimeout(() => { btn.textContent = o; }, 2000); };
 
-// 交给浏览器保存一个文件：claude.ai 上走 downloads，本地走 a[download]
+// 交给浏览器保存一个文件：插件走本地目录，claude.ai 上走 downloads，本地走 a[download]
 async function saveFile(filename, data, btn, type) {
   const flash = t => flashBtn(btn, t);
+  if (window.AT_HOST && typeof window.AT_HOST.saveFile === "function") {
+    try {
+      const saved = await window.AT_HOST.saveFile(filename, data);
+      flash(saved && saved.filename ? "已导出到插件目录" : "已导出");
+      return;
+    } catch (e) {}
+  }
   let dl = null;
   try { dl = window.claude && typeof window.claude.use === "function" ? await window.claude.use("downloads") : null; } catch (e) {}
   if (dl) {
@@ -601,7 +632,31 @@ async function syncAwake(on) {
   } catch (e) {}
 }
 
+async function callAgyHttp(prompt, onText, signal, opts = {}) {
+  const cfg = (agyInfo && agyInfo.config) || {};
+  const tier = opts.tier || "default";
+  const model = tier === "quick" ? (cfg.quickModel || cfg.defaultModel || "gemini-4-hydrogen-low")
+    : tier === "complex" ? (cfg.complexModel || cfg.defaultModel || "claude-opus-5-5-medium")
+    : (cfg.defaultModel || "claude-sonnet-5-5-medium");
+  const r = await callOpenAI({ base: "/v1", key: "" }, prompt, onText, signal, model);
+  return { ...r, tier };
+}
+
 async function initLLM() {
+  if (window.AT_HOST && typeof window.AT_HOST.callLLM === "function") {
+    agyInfo = {
+      source: "plugin",
+      config: window.AT_HOST.getAgyConfig ? window.AT_HOST.getAgyConfig() : {},
+      models: window.AT_HOST.getModels ? window.AT_HOST.getModels() : [],
+    };
+    llm = {
+      kind: "agy",
+      source: "plugin",
+      call: resilient((prompt, onText, signal, opts = {}) => window.AT_HOST.callLLM(prompt, onText, signal, opts)),
+    };
+    render();
+    return;
+  }
   if (window.claude && typeof window.claude.use === "function") {
     try {
       const sample = await window.claude.use("sample");
@@ -615,6 +670,20 @@ async function initLLM() {
         };
         render();
         return;
+      }
+    } catch (e) {}
+  }
+  if (/^https?:$/.test(location.protocol)) {
+    try {
+      const res = await fetch("/api/agy/info");
+      if (res.ok) {
+        const info = await res.json();
+        if (info && info.ok) {
+          agyInfo = { source: "server", config: info.config || {}, models: info.models || [] };
+          llm = { kind: "agy", source: "server", call: resilient(callAgyHttp) };
+          render();
+          return;
+        }
       }
     } catch (e) {}
   }
@@ -729,13 +798,17 @@ async function callAnthropic(key, prompt, onText, signal, model) {
 const LOG_STORE = "altertale-call-log";
 const LOG_MAX = 40, LOG_CHARS = 1500000;
 const ROLE_NAMES = { compile: "编纂", route: "拆令", check: "预检", advise: "拟令", sim: "推演", repair: "复核后重推", narrate: "说书", fix: "改字", format: "改格式", gap: "其间决断", transition: "过渡" };
-let callLog = (() => { try { const a = JSON.parse(localStorage.getItem(LOG_STORE) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
+let callLog = (() => { try { const a = kvGet(LOG_STORE); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
 let callsOpen = false;
 
 function saveLog() {
   while (callLog.length > LOG_MAX) callLog.shift();
   let size = callLog.reduce((n, c) => n + c.prompt.length + c.text.length, 0);
   while (callLog.length > 1 && size > LOG_CHARS) { const c = callLog.shift(); size -= c.prompt.length + c.text.length; }
+  if (window.AT_HOST && typeof window.AT_HOST.kvSet === "function") {
+    try { kvSet(LOG_STORE, callLog); } catch (e) {}
+    return;
+  }
   for (;;) {
     try { localStorage.setItem(LOG_STORE, JSON.stringify(callLog)); return; }
     catch (e) { if (callLog.length <= 1) { try { localStorage.removeItem(LOG_STORE); } catch (e2) {} return; } callLog.shift(); }
@@ -1173,7 +1246,7 @@ function renderPersonaChoices(st) {
     ${renderTrack()}
     ${st.assessment ? `<p class="assess">${esc(st.assessment)}</p>` : ""}
     ${(st.counsel || []).length ? `<div class="counsel"><h4>身边人的话</h4>${st.counsel.map(c => `<div class="cs"><span class="who">${esc(c.who)}<small>${esc(c.how)}</small></span><p>${esc(c.says)}</p></div>`).join("")}</div>` : ""}
-    ${off ? `<div class="notice"><span>${window.claude ? "正在连接 Claude……若长时间无反应，请在 claude.ai 中打开本页。" : "本地运行需要填写 API（Anthropic Key 或 OpenAI 兼容接口）才能续写故事。"}</span>${window.claude ? "" : `<div class="row"><button class="ui-btn" id="keyBtn" type="button">填写 API</button></div>`}</div>` : ""}
+    ${off ? `<div class="notice"><span>${window.AT_HOST ? "正在连接 AGY 后端……" : window.claude ? "正在连接 Claude……若长时间无反应，请在 claude.ai 中打开本页。" : "本地运行需要填写 API（Anthropic Key 或 OpenAI 兼容接口）才能续写故事。"}</span>${window.claude || window.AT_HOST ? "" : `<div class="row"><button class="ui-btn" id="keyBtn" type="button">填写 API</button></div>`}</div>` : ""}
     <div class="choice-list">
       ${(st.choices || []).map((c, i) => {
         const by = (st.counsel || []).filter(x => Number(x.choice) === i + 1).map(x => x.who);
@@ -1199,7 +1272,7 @@ function renderChoices(st) {
     ${renderTrack()}
     ${st.assessment ? `<p class="assess">${esc(st.assessment)}</p>` : ""}
     ${(st.counsel || []).length ? `<div class="counsel"><h4>谋士进言</h4>${st.counsel.map(c => `<div class="cs"><span class="who">${esc(c.who)}<small>${esc(c.how)}</small></span><p>${esc(c.says)}</p></div>`).join("")}</div>` : ""}
-    ${off ? `<div class="notice"><span>${window.claude ? "正在连接 Claude……若长时间无反应，请在 claude.ai 中打开本页。" : "本地运行需要填写 API（Anthropic Key 或 OpenAI 兼容接口）才能续写故事。"}</span>${window.claude ? "" : `<div class="row"><button class="ui-btn" id="keyBtn" type="button">填写 API</button></div>`}</div>` : ""}
+    ${off ? `<div class="notice"><span>${window.AT_HOST ? "正在连接 AGY 后端……" : window.claude ? "正在连接 Claude……若长时间无反应，请在 claude.ai 中打开本页。" : "本地运行需要填写 API（Anthropic Key 或 OpenAI 兼容接口）才能续写故事。"}</span>${window.claude || window.AT_HOST ? "" : `<div class="row"><button class="ui-btn" id="keyBtn" type="button">填写 API</button></div>`}</div>` : ""}
     <div class="choice-list">
       ${(st.choices || []).map((c, i) => {
         const by = (st.counsel || []).filter(x => Number(x.choice) === i + 1).map(x => x.who);
@@ -1469,7 +1542,7 @@ async function startLife() {
   const M = L.material(p), prompt = L.buildCompilePrompt(M), t0 = Date.now();
   lifePick.compiling = true; lifePick.error = ""; lifePick.t0 = t0; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
   syncAwake(true);
-  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, thin: p.n < AT.life.THIN, pull: lifePick.pull, at: t0 })); } catch (e) {}
+  try { kvSet(LIFE_PENDING, { name: p.name, books: p.books, thin: p.n < AT.life.THIN, pull: lifePick.pull, at: t0 }); } catch (e) {}
   const tick = setInterval(() => lifeProgress(lifePick.text || ""), 1000);
   ctl = new AbortController();
   try {
@@ -1491,7 +1564,7 @@ async function startLife() {
     $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
   } finally {
     clearInterval(tick); lifePick.text = "";
-    try { localStorage.removeItem(LIFE_PENDING); } catch (e) {}
+    try { kvDel(LIFE_PENDING); } catch (e) {}
     if (!busy) syncAwake(false);
   }
 }
@@ -1504,7 +1577,7 @@ async function lifeResume() {
     return lifeShow(p, `从${from}那一局换个视角：这一回你是${p.name}。`);
   }
   let d = null;
-  try { d = JSON.parse(localStorage.getItem(LIFE_PENDING) || "null"); localStorage.removeItem(LIFE_PENDING); } catch (e) {}
+  try { d = kvGet(LIFE_PENDING); kvDel(LIFE_PENDING); } catch (e) {}
   if (!d || lifePick.who || Date.now() - d.at > 864e5) return;
   if (d.thin && !AT.lives.pilot) try { await lifeScript("pilot"); } catch (e) { return; }
   const r = [...AT.lives.people, ...(AT.lives.pilot || [])].find(r => r[0] === d.name && r[4].join() === d.books.join());
@@ -1530,16 +1603,34 @@ function bindLifeCard() {
   const b = $("#lifeStart"); if (b) b.onclick = startLife;
   const x = $("#lifeStop"); if (x) x.onclick = () => ctl && ctl.abort();
 }
-const lifeScript = name => new Promise((ok, no) => { const s = document.createElement("script"); s.src = `data/lives/${name}.js`; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+function applyHostLifePayload(res) {
+  if (!res) return;
+  if (res.kind === "geo") AT.lifeGeo = res.data;
+  else if (res.kind === "pilot") (AT.lives = AT.lives || {}).pilot = res.data;
+  else if (res.kind === "westIndex") (AT.lives = AT.lives || {}).west = res.data;
+  else if (res.kind === "book" && res.id) (AT.lifeBooks = AT.lifeBooks || {})[res.id] = res.data;
+}
+const lifeScript = name => {
+  if (window.AT_HOST && typeof window.AT_HOST.loadLifeData === "function") {
+    return window.AT_HOST.loadLifeData(name).then(applyHostLifePayload);
+  }
+  return new Promise((ok, no) => { const s = document.createElement("script"); s.src = `data/lives/${name}.js`; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+};
 let lifeGeoWait = null;
 function lifeGeoLoad(ids) {
   if (lifeGeoWait) return;
   lifeGeoWait = Promise.all(ids.map(id => id === "geo" ? lifeScript("geo") : lifeLoad(id))).then(() => { lifeGeoWait = null; if (game) render(); }, () => { lifeGeoWait = null; });
 }
-const lifeLoad = id => AT.lifeBooks[id] ? Promise.resolve() : new Promise((ok, no) => {
-  const s = document.createElement("script");
-  s.src = `data/lives/${id}.js`; s.onload = ok; s.onerror = () => no(new Error(id)); document.head.appendChild(s);
-});
+const lifeLoad = id => {
+  if (AT.lifeBooks[id]) return Promise.resolve();
+  if (window.AT_HOST && typeof window.AT_HOST.loadLifeData === "function") {
+    return window.AT_HOST.loadLifeData(id).then(applyHostLifePayload).catch(() => { throw new Error(id); });
+  }
+  return new Promise((ok, no) => {
+    const s = document.createElement("script");
+    s.src = `data/lives/${id}.js`; s.onload = ok; s.onerror = () => no(new Error(id)); document.head.appendChild(s);
+  });
+};
 function renderLifeCard() {
   const p = lifePick.who;
   if (!p) return lifePick.error ? `<p class="rp-m">${esc(lifePick.error)}</p>` : "";
@@ -1565,10 +1656,38 @@ function renderLifeCard() {
 const HOME_TABS = [["shu", "蜀汉篇"], ["persona", "人物剧本"], ["life", "随机一生"], ["save", "存档与设置"]];
 const SHU_TABS = [["liu", "刘备 · 时代一至四"], ["kong", "孔明 · 时代五至八"], ["fantasy", "幻想开局"]];
 const homeKey = "altertale-home-tab";
-const homePick = (() => { try { return JSON.parse(localStorage.getItem(homeKey)) || {}; } catch (e) { return {}; } })();
+const homePick = (() => { try { const v = kvGet(homeKey); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } })();
 if (!HOME_TABS.some(([k]) => k === homePick.tab)) homePick.tab = "shu";
 if (!SHU_TABS.some(([k]) => k === homePick.sub)) homePick.sub = "liu";
 const tabBar = (cls, tabs, cur, attr) => `<div class="${cls}" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" ${attr}="${k}" aria-selected="${cur === k}">${l}</button>`).join("")}</div>`;
+
+function renderAgyBox() {
+  const cfg = (agyInfo && agyInfo.config) || {};
+  const models = (agyInfo && agyInfo.models) || [];
+  const opts = cur => {
+    const list = models.length ? [...models] : [{ id: cur || "claude-sonnet-5-5-medium", label: cur || "claude-sonnet-5-5-medium" }];
+    if (cur && !list.some(m => m.id === cur)) list.unshift({ id: cur, label: cur });
+    return list.map(m => `<option value="${esc(m.id)}"${m.id === cur ? " selected" : ""}>${esc(m.label || m.id)} (${esc(m.id)})</option>`).join("");
+  };
+  const srcNote = agyInfo && agyInfo.source === "plugin"
+    ? "当前运行在 Antigravity 插件中，故事由本机 AGY 后端生成，存档与书架自动保存在插件数据目录。"
+    : "当前已连接本地 AGY 故事后端（无需填写 API Key）。";
+  return `<div class="keybox">
+    <p class="rp-m" style="margin:0">${esc(srcNote)}</p>
+    <label for="agyDefault">推演 / 说书模型（默认档）</label>
+    <select id="agyDefault">${opts(cfg.defaultModel || "claude-sonnet-5-5-medium")}</select>
+    <label for="agyQuick">拆令 / 预检模型（快速档）</label>
+    <select id="agyQuick">${opts(cfg.quickModel || "gemini-4-hydrogen-low")}</select>
+    <label for="agyComplex">军师拟令模型（复杂档）</label>
+    <select id="agyComplex">${opts(cfg.complexModel || "claude-opus-5-5-medium")}</select>
+    <div class="row" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">
+      <button class="ui-btn" id="agySave" type="button">保存模型配置</button>
+      <button class="ui-btn" id="agyRefresh" type="button">刷新模型列表</button>
+      <button class="ui-btn" id="agyTest" type="button">测试连接</button>
+      <span id="agyMsg" class="rp-m"></span>
+    </div>
+  </div>`;
+}
 
 function renderIntro() {
   const saved = load();
@@ -1645,7 +1764,7 @@ function renderIntro() {
       <textarea id="importText" rows="4" style="width:100%;box-sizing:border-box" placeholder="把存档文件的全部内容粘贴到这里"></textarea>
       <p><button class="ui-btn" id="importPaste" type="button">读入粘贴的存档</button> <span id="importMsg" class="rp-m"></span></p>
     </details>
-    ${window.claude ? "" : `<div class="keybox">
+    ${window.claude ? "" : (agyInfo || window.AT_HOST) ? renderAgyBox() : `<div class="keybox">
       <label for="apiKey">本地运行时，故事由 Claude API 续写。Key 只保存在这台电脑的浏览器里。</label>
       <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
       <div><button class="ui-btn" id="saveKey" type="button">保存 Key</button> <span id="keyMsg"></span></div>
@@ -1822,7 +1941,7 @@ function renderShelfList(items) {
     : `<p class="sh-empty">书架还是空的。打完一个时代会自动收进来，也可以随时把当前这一局收进来。</p>`;
   return `<div class="shelf-in"><div class="rp-top"><h2>书架</h2><span class="sh-acts"><button class="ui-btn" type="button" data-sh="close">关闭</button></span></div>
     ${cur}${list}
-    <p class="rp-m" style="margin-top:1.5rem">${AT.shelf.backend() === "local" ? "本地运行：文章存在这台电脑的浏览器里。" : "文章存在你的 claude.ai 账户里，只有你自己看得到，换设备也在。"}</p></div>`;
+    <p class="rp-m" style="margin-top:1.5rem">${AT.shelf.backend() === "plugin" ? "插件运行：文章保存在本机 Antigravity 插件数据目录中，随时可导出。" : AT.shelf.backend() === "local" ? "本地运行：文章存在这台电脑的浏览器里。" : "文章存在你的 claude.ai 账户里，只有你自己看得到，换设备也在。"}</p></div>`;
 }
 
 function renderReader(a) {
@@ -1924,7 +2043,7 @@ function startGame(eraId, k) {
 }
 
 function bindIntro() {
-  const keep = () => { try { localStorage.setItem(homeKey, JSON.stringify(homePick)); } catch (e) {} };
+  const keep = () => { try { kvSet(homeKey, homePick); } catch (e) {} };
   const flip = (btnAttr, paneAttr, key) => document.querySelectorAll(`[${btnAttr}]`).forEach(b => b.onclick = () => {
     homePick[key] = b.getAttribute(btnAttr); keep();
     document.querySelectorAll(`[${btnAttr}]`).forEach(x => x.setAttribute("aria-selected", x === b));
@@ -2006,6 +2125,52 @@ function bindIntro() {
       $("#oaiMsg").textContent = c.base && c.model ? (llm && llm.kind === "openai" ? "已保存，正在使用此接口" : "已保存") : "接口地址与模型名不能为空";
     };
   }
+  const agySaveBtn = $("#agySave");
+  if (agySaveBtn) {
+    const readSel = () => ({
+      defaultModel: $("#agyDefault").value,
+      quickModel: $("#agyQuick").value,
+      complexModel: $("#agyComplex").value,
+    });
+    agySaveBtn.onclick = async () => {
+      const next = readSel();
+      try {
+        if (window.AT_HOST && typeof window.AT_HOST.setAgyConfig === "function") {
+          agyInfo.config = await window.AT_HOST.setAgyConfig(next);
+        } else {
+          const r = await fetch("/api/agy/config", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(next) });
+          const j = await r.json();
+          if (j && j.config) agyInfo.config = j.config;
+        }
+        $("#agyMsg").textContent = "已保存并实时生效";
+      } catch (e) { $("#agyMsg").textContent = "保存失败：" + (e.message || e); }
+    };
+    $("#agyRefresh").onclick = async () => {
+      $("#agyMsg").textContent = "正在刷新模型列表…";
+      try {
+        if (window.AT_HOST && typeof window.AT_HOST.refreshModels === "function") {
+          const r = await window.AT_HOST.refreshModels();
+          agyInfo.models = r.models || agyInfo.models;
+          agyInfo.config = r.agyConfig || agyInfo.config;
+        } else {
+          const r = await fetch("/api/agy/models?force=1");
+          const j = await r.json();
+          if (j && j.models) agyInfo.models = j.models;
+        }
+        render();
+        const m = $("#agyMsg"); if (m) m.textContent = `已刷新，共 ${(agyInfo.models || []).length} 个模型`;
+      } catch (e) { $("#agyMsg").textContent = "刷新失败"; }
+    };
+    $("#agyTest").onclick = async () => {
+      if (!llm) return;
+      $("#agyMsg").textContent = "正在测试连接（使用快速档）…";
+      try {
+        const t0 = Date.now();
+        const r = await llm.call("请只回复两个字：就绪", () => {}, undefined, { tier: "quick" });
+        $("#agyMsg").textContent = `连接成功（${r.model}，${Math.round((Date.now() - t0) / 1000)}秒）：${String(r.text || "").trim().slice(0, 20)}`;
+      } catch (e) { $("#agyMsg").textContent = "测试失败：" + (e.message || e.code || e); }
+    };
+  }
 }
 
 // 退回到第 i 回下令之前：截去此后各回，方略与原著轨的状态一并退回；返回当时的命令
@@ -2056,9 +2221,9 @@ function bindStory() {
   const own = $("#ownBtn");
   if (own) own.onclick = () => checkThenDecide($("#ownOrder").value);
   const af = $("#adviseFastOpt");
-  if (af) af.onchange = () => { adviseFast = af.checked; try { localStorage.setItem(ADVISE_STORE, adviseFast ? "on" : "off"); } catch (e) {} };
+  if (af) af.onchange = () => { adviseFast = af.checked; try { kvSet(ADVISE_STORE, adviseFast ? "on" : "off"); } catch (e) {} };
   const co = $("#checkOpt");
-  if (co) co.onchange = () => { orderCheckOn = co.checked; try { localStorage.setItem(CHECK_STORE, orderCheckOn ? "on" : "off"); } catch (e) {} };
+  if (co) co.onchange = () => { orderCheckOn = co.checked; try { kvSet(CHECK_STORE, orderCheckOn ? "on" : "off"); } catch (e) {} };
   const adv = $("#adviseBtn");
   if (adv) adv.onclick = adviseOrder;
   const ai = $("#adviseIntent");
@@ -2206,7 +2371,7 @@ callsBox.addEventListener("click", async e => {
   if (act === "close") openCalls(false);
   else if (act === "clear") {
     if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "再点一次确认"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = "清空"; } }, 3000); return; }
-    callLog = []; try { localStorage.removeItem(LOG_STORE); } catch (e2) {}
+    callLog = []; try { kvDel(LOG_STORE); } catch (e2) {}
     $("#callsBtn").hidden = true; openCalls(false);
   } else if (act === "saveAll") {
     await saveFile(`altertale-calls-${stamp()}.json`, JSON.stringify({ app: "altertale", kind: "calls", exportedAt: new Date().toISOString(), calls: callLog }, null, 1), b, "application/json");
@@ -2240,7 +2405,22 @@ function upgrade(g) {
   }
 }
 
-function boot(data) {
+function hydrateHostState() {
+  adviseFast = adviseFastKey();
+  orderCheckOn = checkKey();
+  const hp = kvGet(homeKey);
+  if (hp && typeof hp === "object") {
+    if (HOME_TABS.some(([k]) => k === hp.tab)) homePick.tab = hp.tab;
+    if (SHU_TABS.some(([k]) => k === hp.sub)) homePick.sub = hp.sub;
+  }
+  const logs = kvGet(LOG_STORE);
+  if (Array.isArray(logs)) callLog = logs;
+}
+
+async function boot(data) {
+  if (window.AT_HOST && typeof window.AT_HOST.ready === "function") {
+    try { await window.AT_HOST.ready(); hydrateHostState(); } catch (e) {}
+  }
   game = (data && data.game) || load();
   if (game) upgrade(game);
   render();

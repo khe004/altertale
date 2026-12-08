@@ -1,0 +1,12 @@
+{
+  "name": "altertale",
+  "displayName": "天命未定 · AlterTale",
+  "version": "0.1.0",
+  "description": "以《三国演义》与历史典籍为底本的反事实剧情推演插件：支持三国蜀汉线、千里走单骑与随机一生，内置 AGY 故事后端与持久化书架。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开天命未定面板，从三国蜀汉线开始推演",
+    "在天命未定中抽一位历史人物，开启随机一生",
+    "打开天命未定查看我的书架与存档"
+  ]
+}

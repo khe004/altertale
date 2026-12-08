@@ -2,7 +2,7 @@
 // Simulation-only playtest: plays whole games without narration.
 // Loads the same character pool, era config and engine as web/index.html; calls the local `claude` CLI.
 //
-//   node tools/playtest.js [--era jingzhou] [--starts canon] [--strategies prudent,delegate] [--runs 1] [--parallel 2]
+//   node tools/playtest.js [--backend claude|agy] [--era jingzhou] [--starts canon] [--strategies prudent,delegate] [--runs 1] [--parallel 2]
 //                          [--model sonnet] [--effort medium] [--player-model haiku] [--player-effort low]
 //
 // 回归测试：node tools/playtest.js --era ruchuan --starts canon --strategies canon --player-model sonnet
@@ -31,17 +31,21 @@ require(path.join(ROOT, "web", "data", "lives", "pilot.js"));
 require(path.join(ROOT, "web", "data", "lives", "west", "index.js"));
 require(path.join(ROOT, "web", "life.js"));
 
+const BACKEND = arg("backend", "claude");
+const DEFAULT_MAIN = BACKEND === "agy" ? "claude-sonnet-5-5-medium" : "sonnet";
+const DEFAULT_QUICK = BACKEND === "agy" ? "gemini-4-hydrogen-low" : "haiku";
+
 // Model, effort and token usage per role, filled from the CLI's JSON result.
 const ROLES = {
-  sim: { model: arg("model", "sonnet"), effort: arg("effort", "") },
-  route: { model: arg("route-model", "haiku"), effort: arg("route-effort", "low") },
-  repair: { model: arg("model", "sonnet"), effort: arg("effort", "") },
-  transition: { model: arg("model", "sonnet"), effort: arg("effort", "") },
-  player: { model: arg("player-model", "haiku"), effort: arg("player-effort", "") },
-  compile: { model: arg("model", "sonnet"), effort: arg("effort", "") },
-  narrate: { model: arg("narrate-model", "sonnet"), effort: "" }
+  sim: { model: arg("model", DEFAULT_MAIN), effort: arg("effort", "") },
+  route: { model: arg("route-model", DEFAULT_QUICK), effort: arg("route-effort", BACKEND === "agy" ? "" : "low") },
+  repair: { model: arg("model", DEFAULT_MAIN), effort: arg("effort", "") },
+  transition: { model: arg("model", DEFAULT_MAIN), effort: arg("effort", "") },
+  player: { model: arg("player-model", DEFAULT_QUICK), effort: arg("player-effort", "") },
+  compile: { model: arg("model", DEFAULT_MAIN), effort: arg("effort", "") },
+  narrate: { model: arg("narrate-model", DEFAULT_MAIN), effort: "" }
 };
-const SIM_TAG = ROLES.sim.model + (ROLES.sim.effort ? "-" + ROLES.sim.effort : "");
+const SIM_TAG = (BACKEND === "agy" ? "agy-" : "") + ROLES.sim.model + (ROLES.sim.effort ? "-" + ROLES.sim.effort : "");
 const usage = {};
 // 测试花费账本（提交进仓库）：每次调用后累加，跑到一半被杀也记得上
 const LEDGER = path.join(__dirname, "spend.json");
@@ -89,7 +93,29 @@ async function transitionText(g) {
   return E.parsesAsTransition(fixed) ? fixed : text;
 }
 
+let agyRunnerPromise = null;
 function claude(prompt, role) {
+  if (BACKEND === "agy") {
+    const { model } = ROLES[role];
+    const t0 = Date.now();
+    agyRunnerPromise = agyRunnerPromise || import("../plugin/server/agyRunner.mjs");
+    return agyRunnerPromise.then(({ runAgyPrompt }) =>
+      runAgyPrompt({ prompt, model, tier: role, cwd: OUT, cleanConversation: true })
+    ).then((res) => {
+      track(role, {
+        usage: {
+          input_tokens: res.inTok || 0,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: res.cacheReadTok || 0,
+          output_tokens: res.outTok || 0,
+        },
+        modelUsage: { [res.model || model]: { thinkingTokens: res.thinkingTok || 0 } },
+        duration_ms: Date.now() - t0,
+        total_cost_usd: 0,
+      });
+      return res.text || "";
+    });
+  }
   const { model, effort } = ROLES[role];
   const args = ["-p", "--model", model, "--tools", "", "--output-format", "json"];
   if (effort) args.push("--effort", effort);

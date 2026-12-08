@@ -58,4 +58,24 @@ AlterTale 是一个以小说为世界基线的剧情反事实游戏项目。玩�
 
 测试：`node tools/playtest.js --starts canon --strategies prudent,delegate` 只跑推演、不说书，用本机 `claude` CLI 自动打完整局，结果写入 `playtest-out/`。
 
+## AGY 后端与 Antigravity 插件（`agy-plugin` 分支）
+
+本分支新增了基于本机 `agy` CLI 的流式故事后端，以及可直接安装到 Antigravity 的 MCP App 前端插件：
+
+- **Antigravity 插件安装与构建**：
+  ```bash
+  cd plugin && npm install && npm run build
+  ln -sfn "$(pwd)" ~/.gemini/config/plugins/altertale
+  ```
+  之后可在 Antigravity 左侧边栏或右侧面板 `+` 菜单打开「天命未定」，或直接对助手说“打开天命未定”。存档与书架数据持久化在 `${PLUGIN_DATA}`（默认 `~/.gemini/antigravity/plugin_data/altertale`），可在「存档与设置」中自由切换推演 / 拆令 / 军师拟令对应的 AGY 模型。
+- **独立本地网页模式（零 API Key）**：
+  ```bash
+  node tools/agy-server.mjs --port 8787
+  ```
+  浏览器打开 `http://127.0.0.1:8787` 即可直接连接本机 `agy` 后端游玩。
+- **用 AGY 后端跑自动化对局测试**：
+  ```bash
+  node tools/playtest.js --backend agy --era jingzhou --starts canon --strategies delegate --turns 1
+  ```
+
 原型以“故事好看”为先，暂不包含上文开发顺序中的规划器与形式化世界模型。
