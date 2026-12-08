@@ -361,6 +361,30 @@ export class AgyJobManager {
     this.cwd = cwd;
     this.getConfig = getConfig || (() => DEFAULT_AGY_CONFIG);
     this.jobs = new Map();
+    this.caffeinateProc = null;
+  }
+
+  syncMacAwake() {
+    if (process.platform !== "darwin") return;
+    let active = 0;
+    for (const j of this.jobs.values()) {
+      if (!j.done) active++;
+    }
+    if (active > 0 && !this.caffeinateProc) {
+      try {
+        const proc = spawn("caffeinate", ["-d", "-i", "-w", String(process.pid)], { stdio: "ignore" });
+        proc.on("error", () => {
+          if (this.caffeinateProc === proc) this.caffeinateProc = null;
+        });
+        proc.on("exit", () => {
+          if (this.caffeinateProc === proc) this.caffeinateProc = null;
+        });
+        this.caffeinateProc = proc;
+      } catch {}
+    } else if (active === 0 && this.caffeinateProc) {
+      try { this.caffeinateProc.kill("SIGTERM"); } catch {}
+      this.caffeinateProc = null;
+    }
   }
 
   pruneOldJobs() {
@@ -396,6 +420,7 @@ export class AgyJobManager {
       waiters: new Set(),
     };
     this.jobs.set(jobId, job);
+    this.syncMacAwake();
 
     const notify = () => {
       for (const wake of job.waiters) wake();
@@ -424,6 +449,7 @@ export class AgyJobManager {
         job.done = true;
         job.status = "done";
         job.finishedAt = Date.now();
+        this.syncMacAwake();
         notify();
       })
       .catch((err) => {
@@ -434,6 +460,7 @@ export class AgyJobManager {
           message: err?.message || String(err),
         };
         job.finishedAt = Date.now();
+        this.syncMacAwake();
         notify();
       });
 
