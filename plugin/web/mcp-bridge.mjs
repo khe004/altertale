@@ -3,6 +3,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 const kvCache = new Map();
 let agyConfig = {};
 let agyModels = [];
+let activeTask = null;
 let initialized = false;
 let readyPromise = null;
 
@@ -53,6 +54,7 @@ async function ensureReady() {
     }
     if (boot && boot.agyConfig) agyConfig = boot.agyConfig;
     if (boot && Array.isArray(boot.models)) agyModels = boot.models;
+    activeTask = (boot && boot.activeTask) || null;
     initialized = true;
   })();
   return readyPromise;
@@ -65,6 +67,16 @@ window.AT_HOST = {
   ready: ensureReady,
   getAgyConfig: () => agyConfig,
   getModels: () => agyModels,
+  getActiveTask: () => activeTask,
+  clearActiveTask: () => { activeTask = null; },
+  refreshCallLog: async () => {
+    const res = await callTool("altertale_kv_get", { key: "altertale-call-log" });
+    if (res && Array.isArray(res.value)) {
+      kvCache.set("altertale-call-log", res.value);
+      return res.value;
+    }
+    return null;
+  },
   setAgyConfig: async (partial) => {
     const res = await callTool("altertale_kv_set", { key: "altertale-agy-config", value: { ...agyConfig, ...partial } });
     agyConfig = (res && res.agyConfig) || { ...agyConfig, ...partial };
@@ -78,6 +90,9 @@ window.AT_HOST = {
     return res;
   },
   kvGet: (key) => (kvCache.has(key) ? kvCache.get(key) : null),
+  kvSetLocal: (key, value) => {
+    kvCache.set(key, value);
+  },
   kvSet: (key, value) => {
     kvCache.set(key, value);
     callTool("altertale_kv_set", { key, value }).catch(() => {});
@@ -113,6 +128,20 @@ window.AT_HOST = {
   loadLifeData: async (name) => {
     await ensureReady();
     return await callTool("altertale_load_life_data", { name });
+  },
+  turn: {
+    start: async (payload) => {
+      await ensureReady();
+      return await callTool("altertale_turn_start", payload);
+    },
+    poll: async (taskId, afterSeq = 0, waitMs = 1200, afterGameVersion = 0) => {
+      await ensureReady();
+      return await callTool("altertale_turn_poll", { taskId, afterSeq, waitMs, afterGameVersion });
+    },
+    cancel: async (taskId) => {
+      await ensureReady();
+      return await callTool("altertale_turn_cancel", { taskId });
+    },
   },
   callLLM: async (prompt, onText, signal, opts = {}) => {
     await ensureReady();

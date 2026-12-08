@@ -961,9 +961,124 @@ async function checkThenDecide(decision) {
 }
 
 // preset：点选项时选项自带的拆令，有就不再调拆令
+async function attachHostTurn(taskInfo) {
+  const taskId = taskInfo.taskId;
+  let seq = taskInfo.seq || 0;
+  let gameVersion = 0;
+  let prevPhase = taskInfo.phase || "sim";
+  const isCompile = taskInfo.kind === "compileLife";
+  ctl = { abort: () => window.AT_HOST.turn.cancel(taskId).catch(() => {}) };
+
+  if (isCompile) {
+    homePick.tab = "life";
+    lifePick.compiling = true;
+    lifePick.compileName = taskInfo.compileName || "";
+    lifePick.error = "";
+    lifePick.t0 = taskInfo.startedAt || Date.now();
+    lifePick.text = taskInfo.streamText || "";
+    syncAwake(true);
+    if ($("#lifeCard")) { $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard(); lifeProgress(lifePick.text); }
+    else { render(); lifeProgress(lifePick.text); }
+  } else {
+    busy = prevPhase;
+    narrating = taskInfo.narrating ?? -1;
+    streamText = taskInfo.streamText || "";
+    lastError = null;
+    render();
+  }
+
+  let tick = isCompile ? setInterval(() => lifeProgress(lifePick.text || ""), 1000) : null;
+  try {
+    for (;;) {
+      const poll = await window.AT_HOST.turn.poll(taskId, seq, 1200, gameVersion);
+      if (typeof poll.seq === "number") seq = poll.seq;
+      if (typeof poll.gameVersion === "number") gameVersion = poll.gameVersion;
+      if (poll.game) {
+        if (poll.game.lifeEra && !AT.eras[poll.game.era]) AT.life.register(poll.game.lifeEra);
+        game = poll.game;
+        if (window.AT_HOST.kvSetLocal) window.AT_HOST.kvSetLocal(STORE_KEY, game);
+      }
+
+      if (poll.done) {
+        if (tick) { clearInterval(tick); tick = null; }
+        window.AT_HOST.clearActiveTask && window.AT_HOST.clearActiveTask();
+        busy = false; ctl = null; streamText = "";
+        const finishedNarrate = prevPhase === "narrate" ? narrating : -1;
+        narrating = -1;
+        lifePick.compiling = false; lifePick.text = "";
+        if (!busy) syncAwake(false);
+
+        if (poll.status === "error") {
+          const err = poll.error || { code: "unknown", message: "后台推演失败" };
+          if (isCompile && !game) {
+            lifePick.error = `编纂没成：${err.message || errorCopy(err)}`;
+          } else {
+            lastError = err;
+          }
+        } else if (poll.status === "done") {
+          if (isCompile) {
+            lastError = null;
+            markDone();
+          } else if (taskInfo.kind === "transition") {
+            peek = false; showReport = false;
+            markDone();
+          } else {
+            ownDraft = ""; orderCheck = null; advice = null;
+            markDone();
+          }
+        }
+        render();
+        if (window.AT_HOST.refreshCallLog) {
+          window.AT_HOST.refreshCallLog().then(logs => { if (logs) { callLog = logs; $("#callsBtn").hidden = !callLog.length; } }).catch(() => {});
+        }
+        AT.shelf.list(true).catch(() => {});
+        if (poll.status === "done") {
+          if (isCompile || taskInfo.kind === "transition") window.scrollTo(0, 0);
+          else if (finishedNarrate >= 0) document.getElementById("ch-" + finishedNarrate)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        return;
+      }
+
+      const nextPhase = poll.phase || prevPhase;
+      if (isCompile) {
+        lifePick.text = poll.streamText || "";
+        lifeProgress(lifePick.text);
+      } else if (nextPhase !== prevPhase || poll.narrating !== narrating || (poll.game && nextPhase !== "narrate")) {
+        prevPhase = nextPhase;
+        busy = nextPhase;
+        narrating = poll.narrating ?? -1;
+        streamText = poll.streamText || "";
+        render();
+      } else if (nextPhase === "narrate" && typeof poll.streamText === "string" && poll.streamText !== streamText) {
+        streamText = poll.streamText;
+        renderStream();
+      }
+      prevPhase = nextPhase;
+    }
+  } catch (e) {
+    if (tick) clearInterval(tick);
+    busy = false; ctl = null; streamText = ""; narrating = -1; lifePick.compiling = false; lifePick.text = "";
+    syncAwake(false);
+    if (isCompile && !game) { lifePick.error = `编纂没成：${(e && e.message) || errorCopy(e)}`; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard(); }
+    else { lastError = e || { code: "unknown" }; render(); }
+  }
+}
+
 async function decide(decision, preset) {
   decision = decision.trim();
   if (!decision || busy || !llm) return;
+  if (window.AT_HOST && window.AT_HOST.turn) {
+    lastError = null;
+    try {
+      const started = await window.AT_HOST.turn.start({ kind: "decide", gameSnapshot: game, decision, preset });
+      const task = started && started.alreadyRunning ? started.activeTask : started;
+      if (task && task.taskId) return await attachHostTurn(task);
+    } catch (e) {
+      lastError = { code: "unknown", message: (e && e.message) || String(e) };
+      render();
+      return;
+    }
+  }
   busy = "sim"; lastError = null;
   game.pending = decision;
   ctl = new AbortController();
@@ -1050,6 +1165,18 @@ async function fixLatin(p, i) {
 
 async function narrate(i) {
   if (busy || !llm) return;
+  if (window.AT_HOST && window.AT_HOST.turn) {
+    lastError = null;
+    try {
+      const started = await window.AT_HOST.turn.start({ kind: "narrate", gameSnapshot: game, chapterIndex: i });
+      const task = started && started.alreadyRunning ? started.activeTask : started;
+      if (task && task.taskId) return await attachHostTurn(task);
+    } catch (e) {
+      lastError = { code: "unknown", narrate: true, message: (e && e.message) || String(e) };
+      render();
+      return;
+    }
+  }
   busy = "narrate"; narrating = i; lastError = null; streamText = "";
   ctl = new AbortController();
   render();
@@ -1087,6 +1214,18 @@ async function narrate(i) {
 
 async function transition() {
   if (busy || !llm) return;
+  if (window.AT_HOST && window.AT_HOST.turn) {
+    lastError = null;
+    try {
+      const started = await window.AT_HOST.turn.start({ kind: "transition", gameSnapshot: game });
+      const task = started && started.alreadyRunning ? started.activeTask : started;
+      if (task && task.taskId) return await attachHostTurn(task);
+    } catch (e) {
+      lastError = { code: "unknown", transition: true, message: (e && e.message) || String(e) };
+      render();
+      return;
+    }
+  }
   busy = "transition"; lastError = null;
   ctl = new AbortController();
   render();
@@ -1575,6 +1714,22 @@ function lifeProgress(text) {
 async function startLife() {
   const p = lifePick.who, L = AT.life;
   if (!p || !llm || lifePick.compiling) return;
+  if (window.AT_HOST && window.AT_HOST.turn) {
+    try {
+      const started = await window.AT_HOST.turn.start({
+        kind: "compileLife",
+        person: { name: p.name, books: p.books, thin: p.n < AT.life.THIN },
+        pull: lifePick.pull,
+      });
+      const task = started && started.alreadyRunning ? started.activeTask : started;
+      if (task && task.taskId) return await attachHostTurn(task);
+    } catch (e) {
+      lifePick.compiling = false;
+      lifePick.error = `编纂没成：${(e && e.message) || errorCopy(e)}`;
+      $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
+      return;
+    }
+  }
   const M = L.material(p), prompt = L.buildCompilePrompt(M), t0 = Date.now();
   lifePick.compiling = true; lifePick.error = ""; lifePick.t0 = t0; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
   syncAwake(true);
@@ -1669,6 +1824,9 @@ const lifeLoad = id => {
 };
 function renderLifeCard() {
   const p = lifePick.who;
+  if (lifePick.compiling && (!p || AT.life.missing(p).length)) {
+    return `<div class="life-card"><p class="writing"><span>正在后台编纂「${esc((p && p.name) || lifePick.compileName || "此人")}」的一生<span class="dots"></span><br><span id="lifeProg" class="rp-m"></span></span><button class="ui-btn" id="lifeStop" type="button">不编了</button></p></div>`;
+  }
   if (!p) return lifePick.error ? `<p class="rp-m">${esc(lifePick.error)}</p>` : "";
   if (lifePick.loading) return `<p class="rp-m">正在翻检史籍<span class="dots"></span></p>`;
   if (AT.life.missing(p).length) return `<p class="rp-m">${esc(lifePick.error || "史籍没有载入")}</p>`;
@@ -2454,14 +2612,23 @@ function hydrateHostState() {
 }
 
 async function boot(data) {
+  let active = null;
   if (window.AT_HOST && typeof window.AT_HOST.ready === "function") {
-    try { await window.AT_HOST.ready(); hydrateHostState(); } catch (e) {}
+    try {
+      await window.AT_HOST.ready();
+      hydrateHostState();
+      active = window.AT_HOST.getActiveTask ? window.AT_HOST.getActiveTask() : null;
+    } catch (e) {}
   }
-  game = (data && data.game) || load();
+  game = (data && data.game) || (active && active.game) || load();
   if (game) upgrade(game);
+  if (active && game && active.pending) game.pending = active.pending;
   render();
-  initLLM();
+  await initLLM();
   AT.shelf.list().then(() => { if (game) shelfSync(); }).catch(() => {});
+  if (active && active.taskId) {
+    attachHostTurn(active);
+  }
 }
 window.claude?.hot?.snapshot?.(() => ({ game: busy ? null : game }));
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});

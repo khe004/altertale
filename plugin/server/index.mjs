@@ -14,6 +14,7 @@ import { z } from "zod";
 import { AgyJobManager, listAgyModels } from "./agyRunner.mjs";
 import { loadLifeData } from "./lifeDataLoader.mjs";
 import { AlterTaleStore } from "./store.mjs";
+import { AlterTaleTurnManager } from "./turnRunner.mjs";
 
 const APP_URI = "ui://altertale/app.html";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +81,10 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
   const jobs = new AgyJobManager({
     cwd: store.agyCwd,
     getConfig: () => store.getAgyConfigSync(),
+  });
+  const turnManager = new AlterTaleTurnManager({
+    store,
+    repoRoot: resolvedRepoRoot,
   });
 
   const server = new McpServer({
@@ -182,6 +187,7 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
         models,
         shelfList,
         dataDir: store.dataDir,
+        activeTask: turnManager.getActiveTaskSummary(),
       });
     },
   );
@@ -382,7 +388,65 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
     async ({ jobId }) => jsonResult(jobs.cancelJob(jobId)),
   );
 
-  return { server, store, jobs };
+  registerAppTool(
+    server,
+    "altertale_turn_start",
+    {
+      title: "AlterTale Turn Start",
+      description: "Start a host-managed background turn (decide, narrate, transition, or compileLife) that persists directly to disk even if the UI disconnects.",
+      inputSchema: {
+        kind: z.enum(["decide", "narrate", "transition", "compileLife"]),
+        gameSnapshot: z.any().optional(),
+        decision: z.string().optional(),
+        preset: z.array(z.any()).optional(),
+        chapterIndex: z.number().int().min(0).optional(),
+        person: z.any().optional(),
+        pull: z.string().optional(),
+      },
+      _meta: APP_ONLY,
+    },
+    async (args) => {
+      try {
+        return jsonResult(await turnManager.startTask(args));
+      } catch (err) {
+        return errorResult(err?.message || String(err));
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "altertale_turn_poll",
+    {
+      title: "AlterTale Turn Poll",
+      description: "Poll progress and updated save state of a host-managed background turn.",
+      inputSchema: {
+        taskId: z.string(),
+        afterSeq: z.number().int().min(0).optional(),
+        waitMs: z.number().int().min(0).max(5000).optional(),
+        afterGameVersion: z.number().int().min(0).optional(),
+      },
+      _meta: APP_ONLY,
+    },
+    async ({ taskId, afterSeq, waitMs, afterGameVersion }) => {
+      const res = await turnManager.pollTask(taskId, afterSeq || 0, waitMs ?? 1200, afterGameVersion || 0);
+      return jsonResult(res);
+    },
+  );
+
+  registerAppTool(
+    server,
+    "altertale_turn_cancel",
+    {
+      title: "AlterTale Turn Cancel",
+      description: "Cancel a host-managed background turn.",
+      inputSchema: { taskId: z.string() },
+      _meta: APP_ONLY,
+    },
+    async ({ taskId }) => jsonResult(await turnManager.cancelTask(taskId)),
+  );
+
+  return { server, store, jobs, turnManager };
 }
 
 function isMainModule() {

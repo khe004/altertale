@@ -16,6 +16,7 @@ import {
 import { createAlterTaleServer } from "../server/index.mjs";
 import { loadLifeData } from "../server/lifeDataLoader.mjs";
 import { AlterTaleStore } from "../server/store.mjs";
+import { AlterTaleTurnManager } from "../server/turnRunner.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
@@ -196,4 +197,120 @@ test("MCP server starts normally when invoked through a symlink", async () => {
 
   const msg = JSON.parse(out.trim().split("\n")[0]);
   assert.equal(msg.result?.serverInfo?.name, "altertale");
+});
+
+test("AlterTaleTurnManager executes full decide -> save -> narrate -> save -> shelf cycle in background", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-turn-"));
+  const store = new AlterTaleStore(tmp);
+  await store.ensureInitialized();
+
+  let callIdx = 0;
+  const simJson = JSON.stringify({
+    date: "建安二十四年八月",
+    chronicle: "关羽进逼襄樊，曹仁退保樊城",
+    assessment: "襄樊战局初开，东吴尚无异动。",
+    events: [
+      { date: "八月上旬", who: "关羽", where: "樊城", what: "进军樊城外围", why: "乘胜北伐", result: "曹仁闭城固守", known: true },
+    ],
+    intel: ["曹仁固守樊城待援"],
+    hidden: ["吕蒙暗调水军"],
+    foreshadow: [],
+    plans: [{ side: "魏", goal: "守樊城", plan: "急调于禁来援", status: "在途", knows: "关羽兵盛" }],
+    canon: {},
+    places: { "江陵": "刘", "襄阳": "曹", "樊城": "曹" },
+    gauges: { "士气": 75, "荆州防务": 68, "北伐声势": 72, "孙刘盟谊": 52, "粮草": 70, "天年": 68 },
+    figures: [{ name: "关羽", where: "樊城", note: "围城" }],
+    forces: [],
+    orders: [],
+    delivered: [],
+    autonomous: [],
+    counsel: [{ who: "诸葛亮", how: "飞书", says: "荆州防务不可空虚。", choice: 1 }],
+    choices: [
+      { label: "传令关羽稳扎稳打", plan: "令关羽分兵留守江陵", detail: "兼顾根本", by: "诸葛亮" },
+      { label: "增兵助关羽", plan: "自成都遣偏师东下", detail: "增强北伐兵力", by: "法正" },
+      { label: "静观其变", plan: "暂不调兵", detail: "留待下回再议", by: "" },
+    ],
+  });
+
+  const mockRunPrompt = async ({ prompt, onDelta }) => {
+    callIdx += 1;
+    if (prompt.includes("只输出一个 JSON") && prompt.includes("choices")) {
+      return { text: simJson, model: "gemini-4-neon-medium", tier: "default", inTok: 100, outTok: 200 };
+    }
+    if (onDelta) {
+      onDelta("第二回\n水涨襄江", "第二回\n水涨襄江");
+      onDelta("第二回\n水涨襄江\n\n关羽率大军围困樊城，曹仁闭门坚守。", "\n\n关羽率大军围困樊城，曹仁闭门坚守。");
+    }
+    return {
+      text: "TITLE: 水涨襄江云长围樊\n\n关羽率大军围困樊城，曹仁闭门坚守，连日秋雨渐急。",
+      model: "gemini-4-neon-medium",
+      tier: "default",
+      inTok: 120,
+      outTok: 80,
+    };
+  };
+
+  const mgr = new AlterTaleTurnManager({ store, repoRoot: REPO_ROOT, runPromptFn: mockRunPrompt });
+  const initGame = mgr.env.E.newGame("jingzhou", "canon");
+  const choice = initGame.chapters[0].state.choices[0];
+  const preset = mgr.env.E.choiceRoutes(initGame, choice);
+
+  const started = await mgr.startTask({
+    kind: "decide",
+    gameSnapshot: initGame,
+    decision: `${choice.label}：${choice.plan}`,
+    preset,
+  });
+  assert.equal(started.alreadyRunning, false);
+  assert.ok(started.taskId);
+
+  // Even without a browser client polling every delta, waiting for completion produces full persisted game
+  let finalPoll = await mgr.pollTask(started.taskId, started.seq, 2000, 0);
+  while (!finalPoll.done) {
+    finalPoll = await mgr.pollTask(started.taskId, finalPoll.seq, 2000, finalPoll.gameVersion || 0);
+  }
+  assert.equal(finalPoll.status, "done");
+  assert.equal(finalPoll.game.chapters.length, 2);
+  assert.ok(finalPoll.game.chapters[1].text.includes("关羽率大军围困樊城"));
+
+  // Verify persisted directly to disk without client save()
+  const persisted = await store.getKv("altertale-jingzhou-v1");
+  assert.equal(persisted.chapters.length, 2);
+  assert.equal(persisted.chapters[1].state.chronicle, "关羽进逼襄樊，曹仁退保樊城");
+  assert.ok(persisted.chapters[1].text.includes("关羽率大军围困樊城"));
+});
+
+test("AlterTaleTurnManager cancels cleanly and rolls back pending decision", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-cancel-"));
+  const store = new AlterTaleStore(tmp);
+  await store.ensureInitialized();
+
+  const slowRunPrompt = ({ signal }) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => resolve({ text: "{}", model: "m" }), 5000);
+      signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error("已取消"), { code: "cancelled" }));
+      });
+    });
+
+  const mgr = new AlterTaleTurnManager({ store, repoRoot: REPO_ROOT, runPromptFn: slowRunPrompt });
+  const initGame = mgr.env.E.newGame("jingzhou", "canon");
+  const started = await mgr.startTask({
+    kind: "decide",
+    gameSnapshot: initGame,
+    decision: "暂不发令",
+    preset: [],
+  });
+  assert.ok(mgr.getActiveTaskSummary());
+  await mgr.cancelTask(started.taskId);
+
+  let poll = await mgr.pollTask(started.taskId, 0, 2000, 0);
+  while (!poll.done) poll = await mgr.pollTask(started.taskId, poll.seq, 2000, 0);
+  assert.equal(poll.status, "cancelled");
+  assert.equal(mgr.getActiveTaskSummary(), null);
+
+  const persisted = await store.getKv("altertale-jingzhou-v1");
+  assert.equal(persisted.chapters.length, 1);
+  assert.equal(persisted.pending, undefined);
 });
