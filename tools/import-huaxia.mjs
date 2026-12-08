@@ -182,7 +182,7 @@ writeFileSync(join(OUT, 'index.js'), head +
 writeFileSync(join(OUT, 'pilot.js'), head + '(function (AT) { (AT.lives = AT.lives || {}).pilot = ' + JSON.stringify(pilot) + '; })(globalThis.AT = globalThis.AT || {});\n');
 console.log(`试点池 ${pilot.length} 人（亲历 ${PILOT_MIN}～${MIN_EVENTS - 1} 件）· pilot.js ${(Buffer.byteLength(readFileSync(join(OUT, 'pilot.js'))) / 1024).toFixed(0)} KB`);
 
-// 分卷包。事件：[年, 月, 原书纪年, 标题, 类别, 地名, 今地, 经度, 纬度, 人物, 身后, 出处, 正文]；人物：{名: [字, 生卒, 简介, 势力]}
+// 分卷包。事件：[年, 月, 原书纪年, 标题, 类别, 地名, 今地, 经度, 纬度, 人物, 身后, 出处, 正文]；人物：{名: [字, 生卒, 简介, 势力]}；行迹补点 stops：{名: [[年, 月, 地名, 今地, 经度, 纬度, 说明]…]}
 const bio = new Map(people.map(p => [p.name + '\u0001' + p.volumes.map(v => v.book).join(','), p]));
 let bytes = 0;
 for (const id of needBooks) {
@@ -192,7 +192,10 @@ for (const id of needBooks) {
     const v = p.volumes.find(v => v.book === id);
     if (v) ps[p.name] = [p.zi, p.life, p.bio, v.faction];
   }
-  const s = head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify(id)}] = ` + JSON.stringify({ events: evs, people: ps, terr: terrOf(id) }) + '; })(globalThis.AT = globalThis.AT || {});\n';
+  // 行迹补点（华夏舆图 books/_stops.js）：没有单独成事件的任职、贬谪、居住地点，{名: [[年, 月, 地名, 今地, 经度, 纬度, 说明]…]}
+  const st = {};
+  for (const p of bio.values()) for (const x of p.stops || []) if (x.book === id) (st[p.name] = st[p.name] || []).push([x.year, x.month, x.place, x.modern, x.lon, x.lat, x.note]);
+  const s = head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify(id)}] = ` + JSON.stringify({ events: evs, people: ps, stops: st, terr: terrOf(id) }) + '; })(globalThis.AT = globalThis.AT || {});\n';
   bytes += Buffer.byteLength(s);
   writeFileSync(join(OUT, id + '.js'), s);
 }

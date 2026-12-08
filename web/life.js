@@ -50,6 +50,19 @@
     return out.sort((a, b) => a.y - b.y || a.mo - b.mo);
   };
 
+  // 行迹补点：华夏舆图里没有单独成事件的任职、贬谪、居住地点（相邻两卷交界处重复的只留一条），按年月排序
+  L.stops = p => {
+    const seen = new Set(), out = [];
+    for (const id of p.books) {
+      const B = AT.lifeBooks[id]; if (!B || !B.stops || !B.stops[p.name]) continue;
+      for (const [y, mo, pl, m, lon, lat, note] of B.stops[p.name]) {
+        const key = `${y}|${mo}|${pl}`; if (seen.has(key)) continue; seen.add(key);
+        out.push({ y, mo, p: pl, m, ll: [lon, lat], note, book: id });
+      }
+    }
+    return out.sort((a, b) => a.y - b.y || a.mo - b.mo);
+  };
+
   // 简介与各卷的势力
   L.bio = p => {
     for (const id of p.books) { const B = AT.lifeBooks[id], c = B && B.people[p.name]; if (c) return c[2]; }
@@ -95,6 +108,9 @@
     // 地点：按出现次数取前 14 个，同名取第一处坐标
     const pl = new Map();
     for (const e of evs) { const k = e.p.split(/[、·]/)[0]; if (!pl.has(k)) pl.set(k, { n: 0, ll: e.ll, m: e.m }); pl.get(k).n++; }
+    // 行迹补点（任职、贬谪等没有单独成事件的地点）也是他到过的地方，与事件地点一同入表
+    const stops = L.stops(p);
+    for (const s of stops) { if (!pl.has(s.p)) pl.set(s.p, { n: 0, ll: s.ll, m: s.m }); pl.get(s.p).n++; }
     const places = [...pl].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => ({ name: k, ll: v.ll, m: v.m }));
     // 史料稀少（试点）：亲历不足 L.THIN 件，要靠同僚的经历与当时大事撑起一生，编纂时允许演绎细节
     const thin = evs.length < L.THIN;
@@ -120,11 +136,11 @@
       const k = b.p.split(/[、·]/)[0];
       if (k && !places.some(x => x.name === k) && near(b.ll)) places.push({ name: k, ll: b.ll, m: "" });
     }
-    return { p, bio: L.bio(p), evs, thin, co: co.map(([n, c]) => ({ name: n, n: c, card: who(n) })), places, background };
+    return { p, bio: L.bio(p), evs, stops, thin, co: co.map(([n, c]) => ({ name: n, n: c, card: who(n) })), places, background };
   };
 
   L.buildCompilePrompt = function (M) {
-    const { p, bio, evs, co, places, background } = M;
+    const { p, bio, evs, co, places, background } = M, stops = M.stops || [];
     const vols = p.books.map(id => L.book(id)).filter(Boolean);
     return `你在为一个历史反事实推演游戏编纂开局。玩家将扮演历史人物「${p.name}」本人，从他一生的第一件大事之前开始，亲自在场行事；他亲历的史实是这一生的骨架：照史书走就照史书发生，改了选择，此后的一生重新推演，直到他去世。你要把下面的史料整理成推演用的设定。全部用中文，不得夹杂英文字母。（史料若表明此人是女子，下文的“他”一律作“她”。）${M.thin ? `此人史书记载很少，只有下面几件亲历事件；你要像《三国演义》把“过五关斩六将”从几句史文写成一回那样，以这几件史实为锚，借当时的大事、他同僚的经历和当时的制度，演绎出他一生其余的经历（下文要求里写明哪些地方可以演绎、怎样标明）。史实部分不得改动，演绎不得与史料矛盾，不得让他出现在史书写明他不在场的地方，也不得让他改变史书里大事的结局。` : "只依据下面的史料与公认的史实，不得编造史实；史料没写到的细处可以按当时制度与常理补出，但要合乎情理、不夸张。"}
 
@@ -138,7 +154,10 @@ ${vols.map(b => `- 卷${b[5]}《${b[1]}》（${b[3]}）：${b[4]}`).join("\n")}
 ${evs.map(e => `${e.id}. ${yr(e.y)}${e.mo ? CN_MO[e.mo] + "月" : ""}${e.cal ? `（${e.cal.split(" · ")[0]}）` : ""} 「${e.t}」 ${e.p}${e.m ? `（${e.m}）` : ""}；${KN[e.k] || e.k}；人物：${e.who.join("、")}
    ${cut(e.d, 260)}`).join("\n")}
 
-【常相交集的人】（括号里是与此人共同经历的事件数）
+${stops.length ? `【行迹】（任职、贬谪、居住等没有单独成事件的经历，按时间先后，与亲历事件同为史实：节点、人物所在与死亡地点要与之相合）
+${stops.map(s => `- ${yr(s.y)}${s.mo ? CN_MO[s.mo] + "月" : ""} ${s.p}${s.m ? `（${s.m}）` : ""}：${s.note}`).join("\n")}
+
+` : ""}【常相交集的人】（括号里是与此人共同经历的事件数）
 ${co.slice(0, 28).map(c => `- ${c.name}（${c.n}）${c.card ? `${c.card[1] ? c.card[1] + "，" : ""}${c.card[3] || ""}：${cut(c.card[2], 70)}` : ""}`).join("\n")}
 
 【同期他人主导的大事】（编号 B…，作为背景大事，多数分支里照常发生）
