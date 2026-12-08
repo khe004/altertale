@@ -635,7 +635,7 @@ async function syncAwake(on) {
 async function callAgyHttp(prompt, onText, signal, opts = {}) {
   const cfg = (agyInfo && agyInfo.config) || {};
   const tier = opts.tier || "default";
-  const model = tier === "quick" ? (cfg.quickModel || cfg.defaultModel || "gemini-4-neon-low")
+  const model = tier === "quick" ? (cfg.quickModel || cfg.defaultModel || "gemini-4-hydrogen-low")
     : tier === "complex" ? (cfg.complexModel || cfg.defaultModel || "gemini-4-neon-high")
     : (cfg.defaultModel || "gemini-4-neon-medium");
   const r = await callOpenAI({ base: "/v1", key: "" }, prompt, onText, signal, model);
@@ -1677,7 +1677,7 @@ function renderAgyBox() {
     <label for="agyDefault">推演 / 说书模型（默认档）</label>
     <select id="agyDefault">${opts(cfg.defaultModel || "gemini-4-neon-medium")}</select>
     <label for="agyQuick">拆令 / 预检模型（快速档）</label>
-    <select id="agyQuick">${opts(cfg.quickModel || "gemini-4-neon-low")}</select>
+    <select id="agyQuick">${opts(cfg.quickModel || "gemini-4-hydrogen-low")}</select>
     <label for="agyComplex">军师拟令模型（复杂档）</label>
     <select id="agyComplex">${opts(cfg.complexModel || "gemini-4-neon-high")}</select>
     <div class="row" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center">

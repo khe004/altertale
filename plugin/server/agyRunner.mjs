@@ -6,7 +6,7 @@ import path from "node:path";
 
 export const DEFAULT_AGY_CONFIG = {
   defaultModel: "gemini-4-neon-medium",
-  quickModel: "gemini-4-neon-low",
+  quickModel: "gemini-4-hydrogen-low",
   complexModel: "gemini-4-neon-high",
   cleanConversation: true,
 };

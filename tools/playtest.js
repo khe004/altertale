@@ -33,7 +33,7 @@ require(path.join(ROOT, "web", "life.js"));
 
 const BACKEND = arg("backend", "claude");
 const DEFAULT_MAIN = BACKEND === "agy" ? "gemini-4-neon-medium" : "sonnet";
-const DEFAULT_QUICK = BACKEND === "agy" ? "gemini-4-neon-low" : "haiku";
+const DEFAULT_QUICK = BACKEND === "agy" ? "gemini-4-hydrogen-low" : "haiku";
 
 // Model, effort and token usage per role, filled from the CLI's JSON result.
 const ROLES = {
