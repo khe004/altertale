@@ -125,6 +125,10 @@ window.AT_HOST = {
       await ensureReady();
       return await callTool("altertale_shelf_delete", { id });
     },
+    backup: async () => {
+      await ensureReady();
+      return await callTool("altertale_shelf_backup", {});
+    },
   },
   saveFile: async (filename, data) => {
     await ensureReady();

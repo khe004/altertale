@@ -131,17 +131,17 @@ function shelfSig(article) {
   return `${s.length}:${h}`;
 }
 
-export async function syncShelfOnServer(env, store, game) {
-  if (!game || game.shelfOff) return false;
-  const chapters = Array.isArray(game.chapters) ? game.chapters : [];
-  if (!chapters.length) return false;
-  const ended = Boolean(chapters[chapters.length - 1]?.state?.ending);
-  const existing = game.storyId ? await store.getShelf(game.storyId) : null;
-  if (!existing && !ended) return false;
-
+export async function syncShelfOnServer(env, store, game, shelfBackup = null) {
+  if (!game || !env.shelf.ended(game)) return false;
   if (game.lifeEra && !env.AT.eras[game.era]) {
     env.L.register(game.lifeEra);
   }
+  const hadStoryId = Boolean(game.storyId);
+  const existingId = hadStoryId ? env.shelf.idOf(game) : null;
+  if (existingId && game.shelfOff === existingId) return false;
+  const existing = existingId ? await store.getShelf(existingId) : null;
+  if (!env.shelf.final(game) && !existing) return false;
+
   if (!game.storyId) {
     game.storyId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
   }
@@ -162,5 +162,8 @@ export async function syncShelfOnServer(env, store, game) {
     updatedAt: Date.now(),
   };
   await store.putShelf(article, meta);
-  return true;
+  if (shelfBackup) {
+    shelfBackup.syncBook(article, meta).catch(() => {});
+  }
+  return !hadStoryId;
 }

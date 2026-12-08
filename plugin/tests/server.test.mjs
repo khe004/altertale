@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +15,7 @@ import {
 } from "../server/agyRunner.mjs";
 import { createAlterTaleServer } from "../server/index.mjs";
 import { loadLifeData } from "../server/lifeDataLoader.mjs";
+import { AlterTaleShelfBackup } from "../server/shelfBackup.mjs";
 import { AlterTaleStore } from "../server/store.mjs";
 import { AlterTaleTurnManager } from "../server/turnRunner.mjs";
 
@@ -341,4 +342,67 @@ test("AlterTaleTurnManager prevents stale client snapshot from overwriting alrea
   assert.equal(res.alreadyCompleted, true);
   assert.equal(res.game.chapters[1].text, "已有后台写好的正文");
   assert.equal(modelCalls, 0);
+});
+
+test("AlterTaleShelfBackup syncs Gemini neon books without clobbering claude-sync books", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-backup-"));
+  const bareRepo = path.join(tmp, "remote.git");
+  const seedRepo = path.join(tmp, "seed");
+  const dataDir = path.join(tmp, "data");
+
+  execFileSync("git", ["init", "--bare", "-b", "main", bareRepo]);
+  execFileSync("git", ["clone", bareRepo, seedRepo]);
+  execFileSync("git", ["config", "user.name", "Seed"], { cwd: seedRepo });
+  execFileSync("git", ["config", "user.email", "seed@example.com"], { cwd: seedRepo });
+
+  await fs.mkdir(path.join(seedRepo, "书"), { recursive: true });
+  await fs.writeFile(
+    path.join(seedRepo, "书", "刘禹锡-诗豪终老洛阳.md"),
+    "<!-- altertale-shelf: claude-sync id=c1 -->\n# 刘禹锡-诗豪终老洛阳\n\n作者：Claude（Anthropic）　在 AlterTale 中推演执笔\n\n> 刘禹锡的一生 · 起于「东宫之变」 · 七回 · 7308 字 · 2026-12-08\n\n正文。\n",
+  );
+  await fs.writeFile(
+    path.join(seedRepo, "README.md"),
+    "# AlterTale 书架\n\n共 1 本。\n\n| 书名 | 作者 | 简介 |\n|---|---|---|\n| [刘禹锡-诗豪终老洛阳](书/%E5%88%98%E7%A6%B9%E9%94%A1-%E8%AF%97%E8%B1%AA%E7%BB%88%E8%80%81%E6%B4%9B%E9%98%B3.md) | Claude（Anthropic） | 刘禹锡的一生 · 7 回 · 7308 字 |\n",
+  );
+  execFileSync("git", ["add", "-A"], { cwd: seedRepo });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: seedRepo });
+  execFileSync("git", ["push", "origin", "main"], { cwd: seedRepo });
+
+  const backup = new AlterTaleShelfBackup({ dataDir, repoUrl: bareRepo, enabled: true });
+  const article = {
+    id: "g1-abc123",
+    title: "刘禹锡-诗豪终老洛阳",
+    sub: "刘禹锡的一生 · 起于「东宫之变」 · 一回",
+    eras: ["刘禹锡的一生"],
+    chapters: 1,
+    chars: 500,
+    blocks: [
+      { k: "vol", name: "刘禹锡的一生", note: "起于「东宫之变」" },
+      { k: "ch", n: 1, title: "东宫风云", text: "测试正文内容。" },
+      { k: "end", title: "诗豪终老洛阳", type: "成局", summary: "诗豪终老洛阳。" },
+    ],
+  };
+  const meta = { title: article.title, eras: article.eras, chapters: 1, chars: 500, updatedAt: Date.now() };
+  const putRes = await backup.syncBook(article, meta);
+  assert.equal(putRes.changed, true);
+
+  // Verify both books exist in remote repo
+  const verifyDir = path.join(tmp, "verify");
+  execFileSync("git", ["clone", bareRepo, verifyDir]);
+  const files = await fs.readdir(path.join(verifyDir, "书"));
+  assert.ok(files.includes("刘禹锡-诗豪终老洛阳.md"));
+  assert.ok(files.includes("刘禹锡-诗豪终老洛阳-gemini-neon.md"));
+  const geminiMd = await fs.readFile(path.join(verifyDir, "书", "刘禹锡-诗豪终老洛阳-gemini-neon.md"), "utf8");
+  assert.ok(geminiMd.includes("作者：Gemini neon"));
+  const readme = await fs.readFile(path.join(verifyDir, "README.md"), "utf8");
+  assert.ok(readme.includes("共 2 本"));
+  assert.ok(readme.includes("Claude（Anthropic）"));
+  assert.ok(readme.includes("Gemini neon"));
+
+  // Delete removes only Gemini neon's book, preserving Claude's
+  const delRes = await backup.deleteBook("g1-abc123");
+  assert.equal(delRes.changed, true);
+  execFileSync("git", ["pull", "origin", "main"], { cwd: verifyDir });
+  const afterDel = await fs.readdir(path.join(verifyDir, "书"));
+  assert.deepEqual(afterDel, ["刘禹锡-诗豪终老洛阳.md"]);
 });

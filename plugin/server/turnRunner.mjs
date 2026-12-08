@@ -14,10 +14,11 @@ function cloneGame(g) {
 }
 
 export class AlterTaleTurnManager {
-  constructor({ store, repoRoot, runPromptFn = runAgyPrompt } = {}) {
+  constructor({ store, repoRoot, runPromptFn = runAgyPrompt, shelfBackup = null } = {}) {
     this.store = store;
     this.repoRoot = repoRoot;
     this.runPromptFn = runPromptFn;
+    this.shelfBackup = shelfBackup;
     this.env = createEngineContext(repoRoot);
     this.activeTask = null;
     this.recentTasks = new Map();
@@ -221,7 +222,7 @@ export class AlterTaleTurnManager {
     task.game = game;
     task.gameVersion += 1;
     await this.persistGame(game);
-    const shelfChanged = await syncShelfOnServer(this.env, this.store, game);
+    const shelfChanged = await syncShelfOnServer(this.env, this.store, game, this.shelfBackup);
     if (shelfChanged) await this.persistGame(game);
   }
 
@@ -374,7 +375,7 @@ export class AlterTaleTurnManager {
         throw e;
       }
     } else {
-      const shelfChanged = await syncShelfOnServer(this.env, this.store, game);
+      const shelfChanged = await syncShelfOnServer(this.env, this.store, game, this.shelfBackup);
       if (shelfChanged) await this.persistGame(game);
     }
   }

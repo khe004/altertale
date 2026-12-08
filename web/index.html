@@ -2215,7 +2215,7 @@ function renderShelfList(items) {
   const state = !g ? "" : on ? "这一结局已在书架上。" : !AT.shelf.ended(g) ? "还没打到结局，打完才上架。" : AT.shelf.final(g) ? "已打到结局，还没上架。" : "这一时代已打完，还能接着打下一时代；也可以就此完本。";
   const cur = g ? `<div class="sh-cur">当前这一局：<b>${esc(E.era(g).name)}</b> · 第${cn(g.chapters.length)}回　${state}
     <div class="row">${on ? `<button class="ui-btn" type="button" data-sh="read" data-id="${esc(id)}">读这一本</button>` : AT.shelf.ended(g) ? `<button class="ui-btn" type="button" data-sh="add">${AT.shelf.final(g) ? "收进书架" : "就此完本，收进书架"}</button>` : ""}
-    <button class="ui-btn" type="button" data-sh="export">导出存档文件</button><span id="shMsg">${esc(shelfMsg)}</span></div></div>` : "";
+    <button class="ui-btn" type="button" data-sh="export">导出存档文件</button>${AT.shelf.backend() === "plugin" ? `<button class="ui-btn" type="button" data-sh="sync">同步到 GitHub 书架</button>` : ""}<span id="shMsg">${esc(shelfMsg)}</span></div></div>` : "";
   const list = items == null ? `<p class="sh-empty">正在取书架<span class="dots"></span></p>`
     : items.length ? `<ul class="sh-list">${items.map(a => `<li><button class="sh-book${a.end && a.end.type === "败局" ? " lost" : ""}" type="button" data-sh="read" data-id="${esc(a.id)}"><span>
         <strong>${esc(a.title)}</strong>
@@ -2223,9 +2223,9 @@ function renderShelfList(items) {
         ${a.end ? `<span class="e">${a.title.includes(a.end.title) ? "" : `「${esc(a.end.title)}」`}${esc(a.end.summary || "")}</span>` : `<span class="e">未完本（旧版收进的）</span>`}
       </span></button></li>`).join("")}</ul>`
     : `<p class="sh-empty">书架还是空的。一局打到结局就会收进来，书名是主角和终局判词。</p>`;
-  return `<div class="shelf-in"><div class="rp-top"><h2>书架</h2><span class="sh-acts"><button class="ui-btn" type="button" data-sh="close">关闭</button></span></div>
+  return `<div class="shelf-in"><div class="rp-top"><h2>书架</h2><span class="sh-acts">${!g && AT.shelf.backend() === "plugin" ? `<span id="shMsg">${esc(shelfMsg)}</span><button class="ui-btn" type="button" data-sh="sync">同步到 GitHub 书架</button>` : ""}<button class="ui-btn" type="button" data-sh="close">关闭</button></span></div>
     ${cur}${list}
-    <p class="rp-m" style="margin-top:1.5rem">${AT.shelf.backend() === "plugin" ? "插件运行：文章保存在本机 Antigravity 插件数据目录中，随时可导出。" : AT.shelf.backend() === "local" ? "本地运行：文章存在这台电脑的浏览器里。" : "文章存在你的 claude.ai 账户里，只有你自己看得到，换设备也在。"}</p></div>`;
+    <p class="rp-m" style="margin-top:1.5rem">${AT.shelf.backend() === "plugin" ? "插件运行：文章保存在本机 Antigravity 插件数据目录，完本会自动备份到 altertale-shelf 仓库（作者：Gemini neon）。" : AT.shelf.backend() === "local" ? "本地运行：文章存在这台电脑的浏览器里。" : "文章存在你的 claude.ai 账户里，只有你自己看得到，换设备也在。"}</p></div>`;
 }
 
 function renderReader(a) {
@@ -2276,6 +2276,14 @@ function bindShelf() {
     if (act === "close") return openShelf(false);
     if (act === "back") { box.scrollTop = 0; return openShelf(true, null); }
     if (act === "export") return exportGame(game, b);
+    if (act === "sync" && window.AT_HOST && window.AT_HOST.shelf && window.AT_HOST.shelf.backup) {
+      b.disabled = true; b.textContent = "正在同步……";
+      try {
+        const res = await window.AT_HOST.shelf.backup();
+        shelfMsg = res && res.changed ? `已备份 ${res.count || 0} 本到 GitHub 书架` : `已是最新（共 ${(res && res.count) || 0} 本）`;
+      } catch (e) { shelfMsg = "同步失败：" + (e.message || e); }
+      return openShelf(true, null);
+    }
     if (act === "add") {
       b.disabled = true; b.textContent = "正在收进……";
       try { delete game.shelfOff; await AT.shelf.put(game); save(); shelfMsg = ""; }

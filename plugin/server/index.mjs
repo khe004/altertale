@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { AgyJobManager, listAgyModels } from "./agyRunner.mjs";
 import { loadLifeData } from "./lifeDataLoader.mjs";
+import { AlterTaleShelfBackup } from "./shelfBackup.mjs";
 import { AlterTaleStore } from "./store.mjs";
 import { AlterTaleTurnManager } from "./turnRunner.mjs";
 
@@ -69,7 +70,7 @@ function errorResult(message) {
   };
 }
 
-export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}) {
+export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelfBackupRepo, enableShelfBackup } = {}) {
   const argv = process.argv.slice(2);
   const resolvedDataDir = dataDir || resolveDataDir(argv);
   const resolvedRepoRoot = repoRoot || resolveRepoRoot(argv);
@@ -78,6 +79,14 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
   const store = new AlterTaleStore(resolvedDataDir);
   await store.ensureInitialized();
 
+  const tmpRoot = path.resolve(os.tmpdir());
+  const inTmp = path.resolve(resolvedDataDir).startsWith(tmpRoot + path.sep);
+  const shelfBackup = new AlterTaleShelfBackup({
+    dataDir: resolvedDataDir,
+    repoUrl: shelfBackupRepo || undefined,
+    enabled: enableShelfBackup ?? (Boolean(shelfBackupRepo) || !inTmp),
+  });
+
   const jobs = new AgyJobManager({
     cwd: store.agyCwd,
     getConfig: () => store.getAgyConfigSync(),
@@ -85,6 +94,7 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
   const turnManager = new AlterTaleTurnManager({
     store,
     repoRoot: resolvedRepoRoot,
+    shelfBackup,
   });
 
   const server = new McpServer({
@@ -270,11 +280,15 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
     "altertale_shelf_put",
     {
       title: "AlterTale Shelf Put",
-      description: "Save or update a shelf story article.",
+      description: "Save or update a shelf story article and back it up to altertale-shelf.",
       inputSchema: { article: z.any(), meta: z.any() },
       _meta: APP_ONLY,
     },
-    async ({ article, meta }) => jsonResult(await store.putShelf(article, meta)),
+    async ({ article, meta }) => {
+      const res = await store.putShelf(article, meta);
+      shelfBackup.syncBook(article, meta).catch(() => {});
+      return jsonResult(res);
+    },
   );
 
   registerAppTool(
@@ -286,7 +300,36 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
       inputSchema: { id: z.string() },
       _meta: APP_ONLY,
     },
-    async ({ id }) => jsonResult(await store.deleteShelf(id)),
+    async ({ id }) => {
+      const res = await store.deleteShelf(id);
+      shelfBackup.deleteBook(id).catch(() => {});
+      return jsonResult(res);
+    },
+  );
+
+  registerAppTool(
+    server,
+    "altertale_shelf_backup",
+    {
+      title: "AlterTale Shelf Backup",
+      description: "Sync all locally saved finished books to khe004/altertale-shelf as Gemini neon.",
+      inputSchema: {},
+      _meta: APP_ONLY,
+    },
+    async () => {
+      try {
+        const list = await store.listShelf();
+        const items = [];
+        for (const meta of list) {
+          const article = await store.getShelf(meta.id);
+          if (article) items.push({ article, meta });
+        }
+        const res = await shelfBackup.syncAll(items);
+        return jsonResult(res);
+      } catch (err) {
+        return errorResult(err?.message || String(err));
+      }
+    },
   );
 
   registerAppTool(
@@ -464,7 +507,7 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
     },
   );
 
-  return { server, store, jobs, turnManager };
+  return { server, store, jobs, turnManager, shelfBackup };
 }
 
 function isMainModule() {
