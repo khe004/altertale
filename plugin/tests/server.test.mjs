@@ -314,3 +314,31 @@ test("AlterTaleTurnManager cancels cleanly and rolls back pending decision", asy
   assert.equal(persisted.chapters.length, 1);
   assert.equal(persisted.pending, undefined);
 });
+
+test("AlterTaleTurnManager prevents stale client snapshot from overwriting already-narrated chapter", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-stale-"));
+  const store = new AlterTaleStore(tmp);
+  await store.ensureInitialized();
+
+  let modelCalls = 0;
+  const mgr = new AlterTaleTurnManager({
+    store,
+    repoRoot: REPO_ROOT,
+    runPromptFn: async () => {
+      modelCalls += 1;
+      return { text: "should not run", model: "m" };
+    },
+  });
+
+  const diskGame = mgr.env.E.newGame("jingzhou", "canon");
+  diskGame.chapters.push({ title: "第二回", text: "已有后台写好的正文", state: diskGame.chapters[0].state });
+  await store.setKv("altertale-jingzhou-v1", diskGame);
+
+  const staleSnapshot = JSON.parse(JSON.stringify(diskGame));
+  staleSnapshot.chapters[1].text = "";
+
+  const res = await mgr.startTask({ kind: "narrate", gameSnapshot: staleSnapshot, chapterIndex: 1 });
+  assert.equal(res.alreadyCompleted, true);
+  assert.equal(res.game.chapters[1].text, "已有后台写好的正文");
+  assert.equal(modelCalls, 0);
+});

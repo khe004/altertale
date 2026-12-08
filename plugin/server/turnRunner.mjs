@@ -187,31 +187,35 @@ export class AlterTaleTurnManager {
     const out = E.splitStory(res.text);
     if (!out.text) throw Object.assign(new Error("说书人没写出东西"), { code: "empty_completion" });
 
+    game.chapters[chapterIdx].title = out.title || game.chapters[chapterIdx].title;
+    game.chapters[chapterIdx].text = out.text;
+    task.game = game;
+    task.gameVersion += 1;
+    await this.persistGame(game);
+
     const paras = out.text.split(/\n+/).filter(Boolean);
     const fixedParas = [];
     for (const para of paras) {
       fixedParas.push(await this.fixLatinOnServer(task, game, para, chapterIdx));
     }
-    out.text = fixedParas.join("\n\n");
-    if (out.title) {
-      out.title = await this.fixLatinOnServer(task, game, out.title, chapterIdx);
-    }
-
-    const fmt = E.storyFormatProblems(out.title, out.text);
+    const fixedText = fixedParas.join("\n\n");
+    const fixedTitle = out.title ? await this.fixLatinOnServer(task, game, out.title, chapterIdx) : out.title;
+    const fmt = E.storyFormatProblems(fixedTitle, fixedText);
+    const finalOut = { title: fixedTitle, text: fixedText };
     if (fmt.length) {
       try {
-        const fp = E.buildStoryFormatFixPrompt(out.title, out.text, fmt);
+        const fp = E.buildStoryFormatFixPrompt(fixedTitle, fixedText, fmt);
         const t1 = Date.now();
         const r2 = await this.callModel(task, fp, { tier: "quick" });
         await this.recordUsage(game, "format", chapterIdx, fp, r2, t1);
-        Object.assign(out, E.applyStoryFormatFix(out.title, out.text, r2.text));
+        Object.assign(finalOut, E.applyStoryFormatFix(fixedTitle, fixedText, r2.text));
       } catch (e) {
         if (e?.code === "cancelled") throw e;
       }
     }
 
-    game.chapters[chapterIdx].title = out.title || game.chapters[chapterIdx].title;
-    game.chapters[chapterIdx].text = out.text;
+    game.chapters[chapterIdx].title = finalOut.title || game.chapters[chapterIdx].title;
+    game.chapters[chapterIdx].text = finalOut.text;
     task.streamText = "";
     task.narrating = -1;
     task.game = game;
@@ -421,7 +425,24 @@ export class AlterTaleTurnManager {
       };
     }
 
-    let game = cloneGame(gameSnapshot) || cloneGame(await this.store.getKv(GAME_STORE));
+    const persisted = cloneGame(await this.store.getKv(GAME_STORE));
+    if (kind === "narrate" && persisted && gameSnapshot && persisted.era === gameSnapshot.era) {
+      const snapText = gameSnapshot.chapters?.[chapterIndex]?.text;
+      const diskText = persisted.chapters?.[chapterIndex]?.text;
+      if (!snapText && diskText) {
+        return { alreadyCompleted: true, game: persisted };
+      }
+    }
+    if (kind === "decide" && persisted && gameSnapshot && persisted.era === gameSnapshot.era) {
+      const snapLen = Array.isArray(gameSnapshot.chapters) ? gameSnapshot.chapters.length : 0;
+      const diskLen = Array.isArray(persisted.chapters) ? persisted.chapters.length : 0;
+      const cleanDec = String(decision || "").trim();
+      if (diskLen > snapLen && snapLen > 0 && persisted.chapters[snapLen - 1]?.decision === cleanDec) {
+        return { alreadyCompleted: true, game: persisted };
+      }
+    }
+
+    let game = cloneGame(gameSnapshot) || persisted;
     if (kind !== "compileLife") {
       if (!game) throw new Error("没有可继续的存档");
       if (game.lifeEra && !this.env.AT.eras[game.era]) {

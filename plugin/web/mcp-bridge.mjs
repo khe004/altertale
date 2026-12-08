@@ -1,6 +1,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 
 const kvCache = new Map();
+let kvWriteChain = Promise.resolve();
 let agyConfig = {};
 let agyModels = [];
 let activeTask = null;
@@ -95,11 +96,15 @@ window.AT_HOST = {
   },
   kvSet: (key, value) => {
     kvCache.set(key, value);
-    callTool("altertale_kv_set", { key, value }).catch(() => {});
+    kvWriteChain = kvWriteChain
+      .then(() => callTool("altertale_kv_set", { key, value }))
+      .catch(() => {});
   },
   kvDel: (key) => {
     kvCache.delete(key);
-    callTool("altertale_kv_delete", { key }).catch(() => {});
+    kvWriteChain = kvWriteChain
+      .then(() => callTool("altertale_kv_delete", { key }))
+      .catch(() => {});
   },
   shelf: {
     list: async () => {
@@ -132,6 +137,7 @@ window.AT_HOST = {
   turn: {
     start: async (payload) => {
       await ensureReady();
+      await kvWriteChain.catch(() => {});
       return await callTool("altertale_turn_start", payload);
     },
     poll: async (taskId, afterSeq = 0, waitMs = 1200, afterGameVersion = 0) => {
@@ -141,6 +147,10 @@ window.AT_HOST = {
     cancel: async (taskId) => {
       await ensureReady();
       return await callTool("altertale_turn_cancel", { taskId });
+    },
+    status: async () => {
+      await ensureReady();
+      return await callTool("altertale_turn_status", {});
     },
   },
   callLLM: async (prompt, onText, signal, opts = {}) => {

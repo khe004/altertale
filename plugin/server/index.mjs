@@ -446,6 +446,24 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath } = {}
     async ({ taskId }) => jsonResult(await turnManager.cancelTask(taskId)),
   );
 
+  registerAppTool(
+    server,
+    "altertale_turn_status",
+    {
+      title: "AlterTale Turn Status",
+      description: "Fetch the latest persisted save and any currently running background turn.",
+      inputSchema: {},
+      _meta: APP_ONLY,
+    },
+    async () => {
+      const game = await store.getKv("altertale-jingzhou-v1");
+      return jsonResult({
+        game,
+        activeTask: turnManager.getActiveTaskSummary(),
+      });
+    },
+  );
+
   return { server, store, jobs, turnManager };
 }
 

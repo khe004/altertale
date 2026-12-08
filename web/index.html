@@ -580,7 +580,58 @@ async function saveFile(filename, data, btn, type) {
 // 手机切到别的应用、锁屏时，页面会被挂起，正在进行的请求可能断掉。
 // 请求期间页面曾被挂起、请求又失败了：等切回本页，自动重来一次（玩家点了取消的除外）
 let hiddenSince = document.hidden ? Date.now() : 0;
-document.addEventListener("visibilitychange", () => { if (document.hidden) hiddenSince = hiddenSince || Date.now(); else { hiddenSince = 0; if (busy || lifePick.compiling) syncAwake(true); } });
+let hostAttaching = false;
+let hostSyncInFlight = false;
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+async function syncFromHostIfIdle() {
+  if (hostAttaching || hostSyncInFlight || busy || lifePick.compiling) return;
+  if (!window.AT_HOST || !window.AT_HOST.turn || typeof window.AT_HOST.turn.status !== "function") return;
+  hostSyncInFlight = true;
+  try {
+    const st = await window.AT_HOST.turn.status();
+    if (!st || busy || lifePick.compiling || hostAttaching) return;
+    if (st.activeTask && st.activeTask.taskId) {
+      if (st.activeTask.game) {
+        if (st.activeTask.game.lifeEra && !AT.eras[st.activeTask.game.era]) AT.life.register(st.activeTask.game.lifeEra);
+        game = st.activeTask.game;
+        if (window.AT_HOST.kvSetLocal) window.AT_HOST.kvSetLocal(STORE_KEY, game);
+      }
+      attachHostTurn(st.activeTask);
+      return;
+    }
+    if (st.game) {
+      const sg = st.game;
+      const curLocal = game && game.chapters && game.chapters[game.chapters.length - 1];
+      const curServer = sg.chapters && sg.chapters[sg.chapters.length - 1];
+      const newer = !game || sg.era !== game.era
+        || (sg.chapters && game.chapters && sg.chapters.length > game.chapters.length)
+        || (curLocal && curServer && !curLocal.text && !!curServer.text)
+        || ((sg.usage || []).length > (game.usage || []).length);
+      if (newer) {
+        if (sg.lifeEra && !AT.eras[sg.era]) AT.life.register(sg.lifeEra);
+        game = sg;
+        lastError = null;
+        if (window.AT_HOST.kvSetLocal) window.AT_HOST.kvSetLocal(STORE_KEY, game);
+        if (window.AT_HOST.refreshCallLog) {
+          window.AT_HOST.refreshCallLog().then(logs => { if (logs) { callLog = logs; $("#callsBtn").hidden = !callLog.length; } }).catch(() => {});
+        }
+        AT.shelf.list(true).catch(() => {});
+        render();
+      }
+    }
+  } catch (e) {} finally {
+    hostSyncInFlight = false;
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenSince = hiddenSince || Date.now();
+  else {
+    hiddenSince = 0;
+    if (busy || lifePick.compiling) syncAwake(true);
+    syncFromHostIfIdle();
+  }
+});
+window.addEventListener("focus", () => { syncFromHostIfIdle(); });
 const whenVisible = () => document.hidden ? new Promise(r => { const f = () => { if (!document.hidden) { document.removeEventListener("visibilitychange", f); r(); } }; document.addEventListener("visibilitychange", f); }) : Promise.resolve();
 function resilient(call) {
   return async (prompt, onText, signal, opts) => {
@@ -961,7 +1012,24 @@ async function checkThenDecide(decision) {
 }
 
 // preset：点选项时选项自带的拆令，有就不再调拆令
+function applyCompletedHostGame(g, kind) {
+  if (!g) return;
+  if (g.lifeEra && !AT.eras[g.era]) AT.life.register(g.lifeEra);
+  game = g;
+  if (window.AT_HOST && window.AT_HOST.kvSetLocal) window.AT_HOST.kvSetLocal(STORE_KEY, game);
+  lastError = null;
+  if (kind === "transition") { peek = false; showReport = false; }
+  else { ownDraft = ""; orderCheck = null; advice = null; }
+  render();
+  if (window.AT_HOST && window.AT_HOST.refreshCallLog) {
+    window.AT_HOST.refreshCallLog().then(logs => { if (logs) { callLog = logs; $("#callsBtn").hidden = !callLog.length; } }).catch(() => {});
+  }
+  AT.shelf.list(true).catch(() => {});
+}
+
 async function attachHostTurn(taskInfo) {
+  if (hostAttaching) return;
+  hostAttaching = true;
   const taskId = taskInfo.taskId;
   let seq = taskInfo.seq || 0;
   let gameVersion = 0;
@@ -988,9 +1056,26 @@ async function attachHostTurn(taskInfo) {
   }
 
   let tick = isCompile ? setInterval(() => lifeProgress(lifePick.text || ""), 1000) : null;
+  let visibleErrors = 0;
   try {
     for (;;) {
-      const poll = await window.AT_HOST.turn.poll(taskId, seq, 1200, gameVersion);
+      let poll;
+      try {
+        poll = await window.AT_HOST.turn.poll(taskId, seq, 1200, gameVersion);
+        visibleErrors = 0;
+      } catch (pollErr) {
+        // 手机切后台/锁屏/断网时，不要放弃后台任务：等切回前台并短退避后继续轮询同一 taskId
+        if (document.hidden) {
+          await whenVisible();
+          visibleErrors = 0;
+        } else {
+          visibleErrors += 1;
+          if (visibleErrors > 12) throw pollErr;
+          await Promise.race([sleepMs(Math.min(2500, 500 * visibleErrors)), whenVisible()]);
+        }
+        continue;
+      }
+
       if (typeof poll.seq === "number") seq = poll.seq;
       if (typeof poll.gameVersion === "number") gameVersion = poll.gameVersion;
       if (poll.game) {
@@ -1015,7 +1100,7 @@ async function attachHostTurn(taskInfo) {
           } else {
             lastError = err;
           }
-        } else if (poll.status === "done") {
+        } else if (poll.status === "done" || poll.status === "missing") {
           if (isCompile) {
             lastError = null;
             markDone();
@@ -1032,7 +1117,7 @@ async function attachHostTurn(taskInfo) {
           window.AT_HOST.refreshCallLog().then(logs => { if (logs) { callLog = logs; $("#callsBtn").hidden = !callLog.length; } }).catch(() => {});
         }
         AT.shelf.list(true).catch(() => {});
-        if (poll.status === "done") {
+        if (poll.status === "done" || poll.status === "missing") {
           if (isCompile || taskInfo.kind === "transition") window.scrollTo(0, 0);
           else if (finishedNarrate >= 0) document.getElementById("ch-" + finishedNarrate)?.scrollIntoView({ behavior: "smooth", block: "start" });
         }
@@ -1061,6 +1146,8 @@ async function attachHostTurn(taskInfo) {
     syncAwake(false);
     if (isCompile && !game) { lifePick.error = `编纂没成：${(e && e.message) || errorCopy(e)}`; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard(); }
     else { lastError = e || { code: "unknown" }; render(); }
+  } finally {
+    hostAttaching = false;
   }
 }
 
@@ -1071,6 +1158,7 @@ async function decide(decision, preset) {
     lastError = null;
     try {
       const started = await window.AT_HOST.turn.start({ kind: "decide", gameSnapshot: game, decision, preset });
+      if (started && started.alreadyCompleted && started.game) return applyCompletedHostGame(started.game, "decide");
       const task = started && started.alreadyRunning ? started.activeTask : started;
       if (task && task.taskId) return await attachHostTurn(task);
     } catch (e) {
@@ -1169,6 +1257,7 @@ async function narrate(i) {
     lastError = null;
     try {
       const started = await window.AT_HOST.turn.start({ kind: "narrate", gameSnapshot: game, chapterIndex: i });
+      if (started && started.alreadyCompleted && started.game) return applyCompletedHostGame(started.game, "narrate");
       const task = started && started.alreadyRunning ? started.activeTask : started;
       if (task && task.taskId) return await attachHostTurn(task);
     } catch (e) {
