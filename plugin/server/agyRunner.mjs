@@ -5,13 +5,17 @@ import os from "node:os";
 import path from "node:path";
 
 export const DEFAULT_AGY_CONFIG = {
-  defaultModel: "claude-sonnet-5-5-medium",
-  quickModel: "gemini-4-hydrogen-low",
-  complexModel: "claude-opus-5-5-medium",
+  defaultModel: "gemini-4-neon-medium",
+  quickModel: "gemini-4-neon-low",
+  complexModel: "gemini-4-neon-high",
   cleanConversation: true,
 };
 
 export const FALLBACK_MODELS = [
+  { id: "gemini-4-neon-low", label: "Gemini 4 Neon (Low)" },
+  { id: "gemini-4-neon-medium", label: "Gemini 4 Neon (Medium)" },
+  { id: "gemini-4-neon-high", label: "Gemini 4 Neon (High)" },
+  { id: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" },
   { id: "claude-sonnet-5-5-medium", label: "Claude Sonnet 5.5 (Medium)" },
   { id: "claude-sonnet-5-5-high", label: "Claude Sonnet 5.5 (High)" },
   { id: "claude-sonnet-5-5-low", label: "Claude Sonnet 5.5 (Low)" },
