@@ -81,6 +81,19 @@ export function createEngineContext(repoRoot) {
   };
 }
 
+function applyWestIndex(AT, res) {
+  if (!res || AT.lives?.west) return;
+  const L = (AT.lives = AT.lives || {});
+  const base = (L.eras = L.eras || []).length;
+  if (Array.isArray(res.eras)) L.eras.push(...res.eras);
+  if (Array.isArray(res.books)) (L.books = L.books || []).push(...res.books);
+  L.west = (res.data || []).map((r) => {
+    const copy = [...r];
+    copy[3] = (copy[3] || 0) + base;
+    return copy;
+  });
+}
+
 export async function ensureLifeLoaded(env, { books = [], thin = false, name = "", lifeEra = null } = {}) {
   const { AT, L } = env;
   if (lifeEra && !AT.eras[lifeEra.id]) {
@@ -93,7 +106,7 @@ export async function ensureLifeLoaded(env, { books = [], thin = false, name = "
   const hasWestBook = books.some((b) => String(b).startsWith("west/"));
   if (hasWestBook && !AT.lives.west) {
     const res = await loadLifeData(env.repoRoot, "west/index");
-    AT.lives.west = res.data;
+    applyWestIndex(AT, res);
   }
   for (const id of books) {
     if (AT.lifeBooks && AT.lifeBooks[id]) continue;
@@ -113,7 +126,7 @@ export async function ensureLifeLoaded(env, { books = [], thin = false, name = "
     if (!p && !AT.lives.west) {
       try {
         const res = await loadLifeData(env.repoRoot, "west/index");
-        AT.lives.west = res.data;
+        applyWestIndex(AT, res);
         p = L.find(name);
       } catch {}
     }

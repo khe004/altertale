@@ -391,7 +391,7 @@ export class AlterTaleTurnManager {
     const M = L.material(p);
     const prompt = L.buildCompilePrompt(M);
     const t0 = Date.now();
-    await this.store.setKv(LIFE_PENDING, { name: p.name, books: p.books, thin: p.n < L.THIN, pull: pull || "", at: t0 });
+    await this.store.setKv(LIFE_PENDING, { name: p.name, books: p.books, thin: p.n < L.THIN, ...(p.civ ? { civ: p.civ } : {}), pull: pull || "", at: t0 });
 
     try {
       const res = await this.callModel(task, prompt, { tier: "default", stream: true });

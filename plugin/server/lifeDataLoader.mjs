@@ -17,7 +17,7 @@ export async function loadLifeData(repoRoot, name) {
 
   const code = await fs.readFile(filePath, "utf8");
   const sandbox = {
-    AT: { lives: {}, lifeBooks: {} },
+    AT: { lives: { eras: [], books: [] }, lifeBooks: {} },
   };
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
@@ -31,7 +31,13 @@ export async function loadLifeData(repoRoot, name) {
     return { kind: "pilot", id: "pilot", data: sandbox.AT.lives?.pilot || [] };
   }
   if (clean === "west/index") {
-    return { kind: "westIndex", id: "west/index", data: sandbox.AT.lives?.west || [] };
+    return {
+      kind: "westIndex",
+      id: "west/index",
+      data: sandbox.AT.lives?.west || [],
+      eras: sandbox.AT.lives?.eras || [],
+      books: sandbox.AT.lives?.books || [],
+    };
   }
   const books = sandbox.AT.lifeBooks || {};
   const keys = Object.keys(books);

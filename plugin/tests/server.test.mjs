@@ -14,6 +14,7 @@ import {
   pickModelForTier,
 } from "../server/agyRunner.mjs";
 import { createAlterTaleServer } from "../server/index.mjs";
+import { createEngineContext, ensureLifeLoaded } from "../server/engineContext.mjs";
 import { loadLifeData } from "../server/lifeDataLoader.mjs";
 import { AlterTaleShelfBackup } from "../server/shelfBackup.mjs";
 import { AlterTaleStore } from "../server/store.mjs";
@@ -73,6 +74,25 @@ test("lifeDataLoader loads anshi, pilot, geo safely and blocks traversal", async
   const geo = await loadLifeData(REPO_ROOT, "geo");
   assert.equal(geo.kind, "geo");
   assert.ok(Array.isArray(geo.data.arcs) && geo.data.arcs.length > 0);
+
+  const westIdx = await loadLifeData(REPO_ROOT, "west/index");
+  assert.equal(westIdx.kind, "westIndex");
+  assert.ok(Array.isArray(westIdx.data) && westIdx.data.length > 0);
+  assert.ok(Array.isArray(westIdx.eras) && westIdx.eras.length > 0);
+  assert.ok(Array.isArray(westIdx.books) && westIdx.books.length > 0);
+
+  const westBook = await loadLifeData(REPO_ROOT, "west/sanshi");
+  assert.equal(westBook.kind, "book");
+  assert.equal(westBook.id, "west/sanshi");
+  assert.ok(Array.isArray(westBook.data.events) && westBook.data.events.length > 0);
+
+  const env = createEngineContext(REPO_ROOT);
+  const galileo = await ensureLifeLoaded(env, { name: "伽利略", books: ["west/sanshi"] });
+  assert.equal(galileo?.name, "伽利略");
+  assert.equal(galileo?.era, "近代早期");
+  assert.equal(galileo?.civ, "west");
+  assert.ok(env.L.book("west/sanshi"));
+  assert.ok(env.L.buildCompilePrompt(env.L.material(galileo)).includes("伽利略"));
 
   await assert.rejects(() => loadLifeData(REPO_ROOT, "../engine"), /非法史料标识/);
   await assert.rejects(() => loadLifeData(REPO_ROOT, "../../etc/passwd"), /非法史料标识/);
