@@ -50,6 +50,19 @@
     return out.sort((a, b) => a.y - b.y || a.mo - b.mo);
   };
 
+  // 行迹补点（华夏舆图）：此人没有单独成事件的任职、贬谪、居住地点，按年月排序；相邻两卷重叠的年份两卷各有一条，只留一条
+  L.stops = p => {
+    const seen = new Set(), out = [];
+    for (const id of p.books) {
+      const B = AT.lifeBooks[id], c = B && B.people[p.name];
+      for (const [y, mo, pl, m, lon, lat, note] of (c && c[4]) || []) {
+        const key = `${y}|${pl}`; if (seen.has(key)) continue; seen.add(key);
+        out.push({ y, mo, p: pl, m, ll: [lon, lat], note, book: id });
+      }
+    }
+    return out.sort((a, b) => a.y - b.y || a.mo - b.mo);
+  };
+
   // 简介与各卷的势力
   L.bio = p => {
     for (const id of p.books) { const B = AT.lifeBooks[id], c = B && B.people[p.name]; if (c) return c[2]; }
@@ -92,9 +105,11 @@
     evs.forEach((e, i) => { e.id = "E" + (i + 1); });
     const co = L.costars(p, evs, 40);
     const who = name => { for (const id of p.books) { const c = AT.lifeBooks[id] && AT.lifeBooks[id].people[name]; if (c) return c; } return null; };
-    // 地点：按出现次数取前 14 个，同名取第一处坐标
+    // 行迹补点：没有单独成事件的任职、贬谪、居住地点，补进地点与编纂材料
+    const stops = L.stops(p);
+    // 地点：亲历事件与行迹补点的地名，按出现次数取前 14 个，同名取第一处坐标
     const pl = new Map();
-    for (const e of evs) { const k = e.p.split(/[、·]/)[0]; if (!pl.has(k)) pl.set(k, { n: 0, ll: e.ll, m: e.m }); pl.get(k).n++; }
+    for (const e of [...evs, ...stops].sort((a, b) => a.y - b.y || a.mo - b.mo)) { const k = e.p.split(/[、·]/)[0]; if (!pl.has(k)) pl.set(k, { n: 0, ll: e.ll, m: e.m }); pl.get(k).n++; }
     const places = [...pl].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => ({ name: k, ll: v.ll, m: v.m }));
     // 史料稀少（试点）：亲历不足 L.THIN 件，要靠同僚的经历与当时大事撑起一生，编纂时允许演绎细节
     const thin = evs.length < L.THIN;
@@ -120,11 +135,11 @@
       const k = b.p.split(/[、·]/)[0];
       if (k && !places.some(x => x.name === k) && near(b.ll)) places.push({ name: k, ll: b.ll, m: "" });
     }
-    return { p, bio: L.bio(p), evs, thin, co: co.map(([n, c]) => ({ name: n, n: c, card: who(n) })), places, background };
+    return { p, bio: L.bio(p), evs, stops, thin, co: co.map(([n, c]) => ({ name: n, n: c, card: who(n) })), places, background };
   };
 
   L.buildCompilePrompt = function (M) {
-    const { p, bio, evs, co, places, background } = M;
+    const { p, bio, evs, co, places, background } = M, stops = M.stops || [];
     const vols = p.books.map(id => L.book(id)).filter(Boolean);
     return `你在为一个历史反事实推演游戏编纂开局。玩家将扮演历史人物「${p.name}」本人，从他一生的第一件大事之前开始，亲自在场行事；他亲历的史实是这一生的骨架：照史书走就照史书发生，改了选择，此后的一生重新推演，直到他去世。你要把下面的史料整理成推演用的设定。全部用中文，不得夹杂英文字母。（史料若表明此人是女子，下文的“他”一律作“她”。）${M.thin ? `此人史书记载很少，只有下面几件亲历事件；你要像《三国演义》把“过五关斩六将”从几句史文写成一回那样，以这几件史实为锚，借当时的大事、他同僚的经历和当时的制度，演绎出他一生其余的经历（下文要求里写明哪些地方可以演绎、怎样标明）。史实部分不得改动，演绎不得与史料矛盾，不得让他出现在史书写明他不在场的地方，也不得让他改变史书里大事的结局。` : "只依据下面的史料与公认的史实，不得编造史实；史料没写到的细处可以按当时制度与常理补出，但要合乎情理、不夸张。"}
 
@@ -137,7 +152,10 @@ ${vols.map(b => `- 卷${b[5]}《${b[1]}》（${b[3]}）：${b[4]}`).join("\n")}
 【亲历事件】（编号固定，按时间先后；人物栏是事件里挂到的人）
 ${evs.map(e => `${e.id}. ${yr(e.y)}${e.mo ? CN_MO[e.mo] + "月" : ""}${e.cal ? `（${e.cal.split(" · ")[0]}）` : ""} 「${e.t}」 ${e.p}${e.m ? `（${e.m}）` : ""}；${KN[e.k] || e.k}；人物：${e.who.join("、")}
    ${cut(e.d, 260)}`).join("\n")}
-
+${stops.length ? `
+【行迹】（史书所载、没有单独成事的任职、贬谪、居住之处，按时间先后；也是史实，不编号，用来定他在各节点之间身在何处、任何官职）
+${stops.map(s => `- ${yr(s.y)}${s.mo ? CN_MO[s.mo] + "月" : ""} ${s.p}${s.m ? `（${s.m}）` : ""}：${s.note}`).join("\n")}
+` : ""}
 【常相交集的人】（括号里是与此人共同经历的事件数）
 ${co.slice(0, 28).map(c => `- ${c.name}（${c.n}）${c.card ? `${c.card[1] ? c.card[1] + "，" : ""}${c.card[3] || ""}：${cut(c.card[2], 70)}` : ""}`).join("\n")}
 
@@ -148,7 +166,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
 
 要求：
 1. 先判断每个亲历事件里${p.name}的角色：主导（他自己的决断）、卷入（他人主导、他在场受其影响）、提及（他只是被提到，如诗文、评语、他人的经历里顺带一句）。"提及"的事件不当作他的经历，不进节拍。
-${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"关键节点"，按时间先后。其中史实节点覆盖主导与卷入的事件（fulfills 列入编号，story 照史）；其余为演绎节点：史书没写、但合乎他的身份、时势与同僚经历的时刻（如赴任途中、某场大事里他所处的位置、与上官同僚的交往、家中变故），label 以"演绎·"开头，fulfills 留空，story 写出细节，并在开头注明依据（如"据B3，他时任某职，当在军中"）。演绎节点不少于两个、不多于史实节点的两倍。节点的 label 写他此刻的做法（二十字以内，像他心里拿定的主意）；to 写推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；story 一百到二百五十字。最后一个节点的 to 是他去世（史书没写死因与年份的，按生卒或常理定，并在 story 里注明是演绎）。开局可以设在第一个演绎节点之前，让玩家早些上手。` : `2. 把主导与卷入的事件归成 4 到 10 个"关键节点"，每个节点是他一生中一个能拍板的时刻，按时间先后。节点的 label 写史实中他此刻的做法（二十字以内，像他心里拿定的主意，如"上疏力谏，请诛安禄山"）；to 写照史推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；fulfills 列入这一段发生的事件编号；story 写照史推演时这一段的经过（一百到二百五十字，只写史料里有的事，结果照史）。最后一个节点的 to 是他去世（或史料里他最后一件事之后的结局）。`}
+${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"关键节点"，按时间先后。其中史实节点覆盖主导与卷入的事件（fulfills 列入编号，story 照史）；其余为演绎节点：史书没写、但合乎他的身份、时势与同僚经历的时刻（如赴任途中、某场大事里他所处的位置、与上官同僚的交往、家中变故），label 以"演绎·"开头，fulfills 留空，story 写出细节，并在开头注明依据（如"据B3，他时任某职，当在军中"）。演绎节点不少于两个、不多于史实节点的两倍。节点的 label 写他此刻的做法（二十字以内，像他心里拿定的主意）；to 写推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；story 一百到二百五十字。最后一个节点的 to 是他去世（史书没写死因与年份的，按生卒或常理定，并在 story 里注明是演绎）。开局可以设在第一个演绎节点之前，让玩家早些上手。` : `2. 把主导与卷入的事件归成 4 到 10 个"关键节点"，每个节点是他一生中一个能拍板的时刻，按时间先后。节点的 label 写史实中他此刻的做法（二十字以内，像他心里拿定的主意，如"上疏力谏，请诛安禄山"）；to 写照史推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；fulfills 列入这一段发生的事件编号；story 写照史推演时这一段的经过（一百到二百五十字，只写史料里有的事，结果照史）。最后一个节点的 to 是他去世（或史料里他最后一件事之后的结局）。`}${stops.length ? `行迹里的任职、贬谪、居住也是史实：照史走的 story 按行迹交代他何时到何处、任何职${M.thin ? "，演绎节点不得与行迹矛盾" : ""}。` : ""}
 3. 开局（start）设在第一个节点的决断之前${M.thin ? "（第一个节点可以是演绎节点；此时 label 去掉“演绎·”三字作为第一个选项）" : ""}：写出此刻的局势、他的处境与三个选项，第一个选项就是第一个节点的 label（canon: true），另两项方向不同、各有代价，都合乎他的为人。${p.civ === "west" ? `text 是开篇的一章历史小说（仿西方史传与历史小说的通行中译本，用现代汉语书面语，不用章回体套话与文言虚词，四百到六百字，结尾落到他要拿主意的时刻，不替他做决定），title 是这一章的章名（"第一章　"开头，一个短语）。人物卡里的称呼与头衔用当时当地的（如执政官、元老、陛下、阁下、将军），不用中国的官名、表字与"主公"之类。` : `text 是开篇的一回小说（半文半白，章回体，四百到六百字，结尾落到他要拿主意的时刻，不替他做决定），title 是这一回的回目（"第一回　"开头，对仗两句）。`}
 4. 人物卡（cards）：${p.name}本人，以及开局与前两个节点里会出场的七到十四人；每人写此时的身份、旁人对他的称呼、阵营、性格、所求、底线、与${p.name}的关系，${M.thin ? "依据史料；史料没写的可按身份与时势合理补出，但不得虚构史书里没有的重要人物（家仆、随从、无名小吏除外）" : "只依据史料"}。
 5. 阵营（factions）：二到五方，键用一到两个字（如"唐""安"），值是全称；places 给每个地点标出开局时归哪一方。
@@ -298,7 +316,7 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
       tiers: TIERS, tierNote: "天数依次为 信使 / 轻骑 / 随从。信使是书信或遣去的人；轻骑是本人带少数从人疾行；随从是连同家眷、僚属、车马一起走",
       cast, cards, places: map.pos, proj: map.proj, capital: places[0].name, rivers: [], mountains: [], routes: map.routes,
       dateExample: S.date || `${yr(evs[0].y)}五月中旬`, plansHint: C.plansHint || "与他利害相关的各方",
-      setting: `${C.setting || ""}\n地图只画此人一生行迹所到的地方${M.thin ? "（及其同僚经历大事之处）" : ""}，驿程按直线距离估算。${M.thin ? "\n此人史书记载很少：原著轨上标「演绎」的节点是据时势补出的经历，不是史实；照它走与照史走同样算数，改了也不算违背史书。" : ""}`,
+      setting: `${C.setting || ""}${M.stops && M.stops.length ? `\n史书所载${p.name}的任职、贬谪、居住去处（没有单独成事，照史走时依此安排他身在何处）：${M.stops.map(s => `${L.year(s.y)}${s.p}，${s.note}`).join("；")}。` : ""}\n地图只画此人一生行迹所到的地方${M.thin ? "（及其同僚经历大事之处）" : ""}，驿程按直线距离估算。${M.thin ? "\n此人史书记载很少：原著轨上标「演绎」的节点是据时势补出的经历，不是史实；照它走与照史走同样算数，改了也不算违背史书。" : ""}`,
       canonEvents,
       background: background.map(b => ({ id: b.id, name: b.t, year: b.y, month: b.mo || 6, when: `${L.year(b.y)}${b.cal ? "，" + b.cal.split(" · ")[0] : ""}`, ref: `华夏舆图卷${(L.book(b.book) || [])[5] || ""}`,
         pre: (bgBy[b.id] || {}).pre || "天下大势照常推进", result: (bgBy[b.id] || {}).result || cut(b.d, 60) })),
