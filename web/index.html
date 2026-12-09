@@ -69,6 +69,8 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 .starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
 .start-card { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1rem 1.1rem; display: grid; gap: 0.35rem; }
 .start-card:hover { border-color: var(--indigo); }
+.life-west { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; margin: 0.6rem 0; }
+.life-west .ui-btn { font-size: 0.8rem; padding: 0.2rem 0.55rem; }
 .life-ctl { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.6rem 0; }
 .life-ctl select { font: inherit; font-family: var(--font-ui); font-size: 0.85rem; padding: 0.3rem 0.4rem; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
 .life-card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1rem 1.1rem; }
@@ -1296,7 +1298,7 @@ function renderRelated() {
   if (!ev.life || !AT.life) return "";
   const need = ev.life.books.filter(id => !AT.lifeBooks[id]);
   if (need.length) { lifeGeoLoad(need); return ""; }
-  if (!AT.lives.pilot && !lifePilotWait) lifePilotWait = lifeScript("pilot").then(() => game && render(), () => {});
+  if (ev.life.civ === "west" ? !AT.lives.west && !lifeWestWait : !AT.lives.pilot && !lifePilotWait) (ev.life.civ === "west" ? lifeWestLoad() : (lifePilotWait = lifeScript("pilot"))).then(() => game && render(), () => {});
   const p = AT.life.byLife(ev.life); if (!p) return "";
   const rel = AT.life.related(p);
   if (!rel.length) return "";
@@ -1470,7 +1472,7 @@ async function startLife() {
   const M = L.material(p), prompt = L.buildCompilePrompt(M), t0 = Date.now();
   lifePick.compiling = true; lifePick.error = ""; lifePick.t0 = t0; $("#lifeCard").innerHTML = renderLifeCard(); bindLifeCard();
   syncAwake(true);
-  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, thin: p.n < AT.life.THIN, pull: lifePick.pull, at: t0 })); } catch (e) {}
+  try { localStorage.setItem(LIFE_PENDING, JSON.stringify({ name: p.name, books: p.books, thin: p.n < AT.life.THIN, ...(p.civ ? { civ: p.civ } : {}), pull: lifePick.pull, at: t0 })); } catch (e) {}
   const tick = setInterval(() => lifeProgress(lifePick.text || ""), 1000);
   ctl = new AbortController();
   try {
@@ -1508,7 +1510,8 @@ async function lifeResume() {
   try { d = JSON.parse(localStorage.getItem(LIFE_PENDING) || "null"); localStorage.removeItem(LIFE_PENDING); } catch (e) {}
   if (!d || lifePick.who || Date.now() - d.at > 864e5) return;
   if (d.thin && !AT.lives.pilot) try { await lifeScript("pilot"); } catch (e) { return; }
-  const r = [...AT.lives.people, ...(AT.lives.pilot || [])].find(r => r[0] === d.name && r[4].join() === d.books.join());
+  if (d.civ === "west") try { await lifeWestLoad(); } catch (e) { return; }
+  const r = (d.civ === "west" ? AT.life.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])]).find(r => r[0] === d.name && r[4].join() === d.books.join());
   if (!r) return;
   const p = AT.life.person(r);
   if (d.pull && AT.engine.PULL[d.pull]) { lifePick.pull = d.pull; if ($("#lifePull")) { $("#lifePull").value = d.pull; $("#lifePullNote").textContent = PULL_NOTE[d.pull]; } }
@@ -1531,6 +1534,9 @@ function bindLifeCard() {
   const b = $("#lifeStart"); if (b) b.onclick = startLife;
   const x = $("#lifeStop"); if (x) x.onclick = () => ctl && ctl.abort();
 }
+// 西方人物名单（data/lives/west/index.js）：点西方人物、读到西方人物的局时才载入，只载一次
+let lifeWestWait = null;
+const lifeWestLoad = () => AT.lives.west ? Promise.resolve() : (lifeWestWait = lifeWestWait || lifeScript("west/index").catch(e => { lifeWestWait = null; throw e; }));
 const lifeScript = name => new Promise((ok, no) => { const s = document.createElement("script"); s.src = `data/lives/${name}.js`; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
 let lifeGeoWait = null;
 function lifeGeoLoad(ids) {
@@ -1555,7 +1561,7 @@ function renderLifeCard() {
     <div class="life-head"><strong>${esc(p.name)}</strong>${p.zi ? `<span>字${esc(p.zi)}</span>` : ""}<span>${esc(p.life || "生卒不详")}</span><span>${esc(p.era)}</span><span>${esc(p.role)}</span>${facs.length ? `<span>${esc(facs.join("、"))}</span>` : ""}</div>
     ${lifePick.error ? `<p class="notice">${esc(lifePick.error)}</p>` : ""}
     <p>${esc(L.plain(L.bio(p)))}</p>
-    <p class="rp-m">见于华夏舆图 ${vols.map(b => `卷${cn(b[5])}《${esc(b[1])}》`).join("、")}；亲历大事 ${evs.length} 件（${Object.entries(by).map(([k, n]) => `${KN[k] || k} ${n}`).join("、")}），${esc(L.year(evs[0].y))}至${esc(L.year(evs[evs.length - 1].y))}。常相交集的人：${co.map(([n, c]) => `${esc(n)}（${c}）`).join("、")}。</p>
+    <p class="rp-m">见于${p.civ === "west" ? "西方舆图" : "华夏舆图"} ${vols.map(b => `卷${cn(b[5])}《${esc(b[1])}》`).join("、")}；亲历大事 ${evs.length} 件（${Object.entries(by).map(([k, n]) => `${KN[k] || k} ${n}`).join("、")}），${esc(L.year(evs[0].y))}至${esc(L.year(evs[evs.length - 1].y))}。常相交集的人：${co.map(([n, c]) => `${esc(n)}（${c}）`).join("、")}。</p>
     <details class="events"><summary>史书里的一生 · ${evs.length} 件（会剧透结局）</summary><ul>${evs.map(e => `<li><span class="when">${esc(L.year(e.y))}${e.mo ? e.mo + " 月" : ""}${e.cal ? ` · ${esc(e.cal.split(" · ")[0])}` : ""}</span><b>${esc(e.t)}</b>（${esc(e.p)}${e.m ? "，" + esc(e.m) : ""}）<div class="life-ev">${esc(L.plain(e.d))}</div></li>`).join("")}</ul></details>
     ${lifePick.compiling ? `<p class="writing"><span>正在编纂这一生：理出关键节点、人物与开局（约一两分钟，期间屏幕保持常亮）<span class="dots"></span><br><span id="lifeProg" class="rp-m"></span></span><button class="ui-btn" id="lifeStop" type="button">不编了</button></p>`
       : `<p><button class="primary" id="lifeStart" type="button" ${llm ? "" : "disabled"}>以此人开局</button> ${llm ? `<span class="rp-m">先调一次模型编纂这一生，然后从第一件大事之前开始。${p.n < AT.life.THIN ? `此人史料稀少：只有 ${p.n} 件史实，其余经历由编纂据时势与同僚经历演绎，原著轨上会标明「演绎」。` : ""}</span>` : `<span class="rp-m">要先接上模型：在 claude.ai 里打开，或在「存档与设置」里填 Key。</span>`}</p>`}
@@ -1636,6 +1642,7 @@ function renderIntro() {
           <datalist id="lifeNames"></datalist>
           <button class="ui-btn" id="lifeChoose" type="button">选此人</button>
         </div>
+        <div class="life-west"><span class="rp-m">西方人物（试点，西方史传笔调）：</span>${Object.entries(AT.life.WEST).map(([n, t]) => `<button class="ui-btn" type="button" data-west="${esc(n)}" title="${esc(t)}">${esc(n)}</button>`).join("")}</div>
         <p class="rp-m" id="lifePullNote">${PULL_NOTE[lifePick.pull]}</p>
         <div id="lifeCard">${renderLifeCard()}</div>
       </section>` : ""}` : `<p class="rp-m">随机一生的人物数据没有载入。</p>`)}
@@ -1946,16 +1953,23 @@ function bindIntro() {
     $("#lifeRole").onchange = e => { lifePick.role = e.target.value; count(); };
     $("#lifePull").onchange = e => { lifePick.pull = e.target.value; $("#lifePullNote").textContent = PULL_NOTE[lifePick.pull]; };
     // 直接选人：输入框联想主池与史料稀少的人（pilot.js 随页载入；万一没载入，找不到时再补载）
-    const names = () => { const seen = new Set(); $("#lifeNames").innerHTML = [...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => !seen.has(r[0]) && seen.add(r[0])).map(r => `<option value="${esc(r[0])}">${esc(`${r[2] || ""} ${r[8] || ""}`.trim().slice(0, 40))}</option>`).join(""); };
+    const names = () => { const seen = new Set(); $("#lifeNames").innerHTML = [...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => !seen.has(r[0]) && seen.add(r[0])).map(r => `<option value="${esc(r[0])}">${esc(`${r[2] || ""} ${r[8] || ""}`.trim().slice(0, 40))}</option>`).join("") + Object.entries(AT.life.WEST).map(([n, t]) => `<option value="${esc(n)}">${esc(`西方 · ${t}`)}</option>`).join(""); };
     names();
     const choose = async () => {
       const name = $("#lifeName").value.trim(); if (!name) return;
       let p = AT.life.find(name);
+      if (!p && AT.life.WEST[name] && !AT.lives.west) { $("#lifeCount").textContent = "查找中…"; try { await lifeWestLoad(); } catch (x) {} p = AT.life.find(name); }
       if (!p && !AT.lives.pilot) { $("#lifeCount").textContent = "查找中…"; try { await lifeScript("pilot"); names(); } catch (x) {} p = AT.life.find(name); }
       if (!p) { $("#lifeCount").textContent = `名单里没有「${name}」（只收亲历两件以上大事的人）`; return; }
       count(); lifeShow(p, "");
     };
     $("#lifeChoose").onclick = choose;
+    document.querySelectorAll("[data-west]").forEach(b => b.onclick = async () => {
+      $("#lifeCount").textContent = "载入西方人物…";
+      try { await lifeWestLoad(); } catch (x) { $("#lifeCount").textContent = "西方人物名单没载入"; return; }
+      const p = AT.life.find(b.dataset.west); count();
+      if (p) lifeShow(p, "");
+    });
     $("#lifeName").onkeydown = e => { if (e.key === "Enter") choose(); };
     $("#lifeRoll").onclick = async () => {
       const p = AT.life.pick(lifePick, Math.random, lifePick.who && lifePick.who.name);

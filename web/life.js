@@ -2,8 +2,17 @@
 // 依赖 AT.lives（抽签池，index.js）与 AT.lifeBooks（分卷包，按需载入）。
 (function (AT) {
   const L = AT.life = {};
-  const P = row => ({ name: row[0], zi: row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8], role: ["臣将文士", "君主", "后妃"][row[9] || 0], ...(row[10] ? { civ: row[10] } : {}) });
+  // 西方人物第二栏是外文原名，不当表字用（正文不夹外文）
+  const P = row => ({ name: row[0], zi: row[10] === "west" ? "" : row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8], role: row[10] === "west" && L.WEST[row[0]] || ["臣将文士", "君主", "后妃"][row[9] || 0], ...(row[10] ? { civ: row[10] } : {}) });
   L.person = P;
+
+  // 西方人物（试点上网页）：西方舆图里史料较多的十二人，身份各异，不进随机抽签，在开局页单列、点名即选。
+  // 名单 data/lives/west/index.js（AT.lives.west，四百多人）点西方人物时才载入；页面只放出这几位。值为命签上的身份。
+  L.WEST = {
+    "伯利克利": "政治家", "汉尼拔": "统帅", "恺撒": "统帅、独裁官", "西塞罗": "演说家、文人", "但丁": "诗人", "贞德": "农家女、军人",
+    "哥伦布": "航海家", "米开朗琪罗": "艺术家", "马丁·路德": "宗教改革者", "伽利略": "科学家", "本杰明·富兰克林": "印刷商、科学家、外交家", "拿破仑·波拿巴": "将军、皇帝",
+  };
+  L.westRows = () => (AT.lives.west || []).filter(r => L.WEST[r[0]]);
 
   // 体量：小人物 5～9 件，大人物 10 件以上
   L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）", pilot: "史料稀少（2～4 件）" };
@@ -27,7 +36,7 @@
     for (const r of pool) { x -= w(r); if (x < 0) return P(r); }
     return P(pool[pool.length - 1]);
   };
-  L.find = name => { const r = AT.lives.people.find(r => r[0] === name) || (AT.lives.pilot || []).find(r => r[0] === name) || (AT.lives.west || []).find(r => r[0] === name); return r ? P(r) : null; };
+  L.find = name => { const r = AT.lives.people.find(r => r[0] === name) || (AT.lives.pilot || []).find(r => r[0] === name) || L.westRows().find(r => r[0] === name); return r ? P(r) : null; };
   L.book = id => AT.lives.books.find(b => b[0] === id);
   L.missing = p => p.books.filter(id => !AT.lifeBooks[id]);
 
@@ -79,9 +88,9 @@
   };
 
   // 换个视角：与此人同历大事、自己也在池里（主池或史料稀少）的人，[{p, shared, events}]，同历多的在前
-  L.byLife = life => { const all = [...AT.lives.people, ...(AT.lives.pilot || [])]; const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
+  L.byLife = life => { const all = life.civ === "west" ? L.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])]; const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
   L.related = (p, n = 6) => {
-    const evs = L.events(p), all = [...AT.lives.people, ...(AT.lives.pilot || [])];
+    const evs = L.events(p), all = p.civ === "west" ? L.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])];
     return L.costars(p, evs, 40).map(([w, k]) => {
       const r = all.find(r => r[0] === w && r[4].some(b => p.books.includes(b)));
       return r && { p: P(r), shared: k, events: evs.filter(e => e.who.includes(w)).map(e => e.t) };
@@ -147,7 +156,7 @@
 【此人】${p.name}${p.zi ? `，字${p.zi}` : ""}，${p.life || "生卒不详"}。${p.era}。
 ${L.plain(bio)}
 
-【所在各卷（华夏舆图）】
+【所在各卷（${p.civ === "west" ? "西方舆图" : "华夏舆图"}）】
 ${vols.map(b => `- 卷${b[5]}《${b[1]}》（${b[3]}）：${b[4]}`).join("\n")}
 
 【亲历事件】（编号固定，按时间先后；人物栏是事件里挂到的人）
@@ -319,7 +328,7 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
       dateExample: S.date || `${yr(evs[0].y)}五月中旬`, plansHint: C.plansHint || "与他利害相关的各方",
       setting: `${C.setting || ""}${M.stops && M.stops.length ? `\n史书所载${p.name}的任职、贬谪、居住去处（没有单独成事，照史走时依此安排他身在何处）：${M.stops.map(s => `${L.year(s.y)}${s.p}，${s.note}`).join("；")}。` : ""}\n地图只画此人一生行迹所到的地方${M.thin ? "（及其同僚经历大事之处）" : ""}，驿程按直线距离估算。${M.thin ? "\n此人史书记载很少：原著轨上标「演绎」的节点是据时势补出的经历，不是史实；照它走与照史走同样算数，改了也不算违背史书。" : ""}`,
       canonEvents,
-      background: background.map(b => ({ id: b.id, name: b.t, year: b.y, month: b.mo || 6, when: `${L.year(b.y)}${b.cal ? "，" + b.cal.split(" · ")[0] : ""}`, ref: `华夏舆图卷${(L.book(b.book) || [])[5] || ""}`,
+      background: background.map(b => ({ id: b.id, name: b.t, year: b.y, month: b.mo || 6, when: `${L.year(b.y)}${b.cal ? "，" + b.cal.split(" · ")[0] : ""}`, ref: `${p.civ === "west" ? "西方舆图" : "华夏舆图"}卷${(L.book(b.book) || [])[5] || ""}`,
         pre: (bgBy[b.id] || {}).pre || "天下大势照常推进", result: (bgBy[b.id] || {}).result || cut(b.d, 60) })),
       starts: {
         life: {
@@ -343,7 +352,8 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
 
   // ---------- 底图：海陆、今地级区拼块按当时疆域上色、河流湖泊（华夏舆图 basemaps/china 与各卷疆域） ----------
   // 需要的数据：geo.js 与此人所在各卷的分卷包（疆域在分卷包的 terr 里）；没载入时返回 null，由页面载入后重画
-  L.geoNeeds = ev => ev && ev.life ? ["geo", ...ev.life.books].filter(id => id === "geo" ? !AT.lifeGeo : !AT.lifeBooks[id]) : [];
+  // 西方人物暂无底图（geo.js 只有华夏），地图只画地点
+  L.geoNeeds = ev => ev && ev.life && ev.life.civ !== "west" ? ["geo", ...ev.life.books].filter(id => id === "geo" ? !AT.lifeGeo : !AT.lifeBooks[id]) : [];
   const G = {};   // 按时代缓存：投影后的拼块路径、弧的两侧
   // 投影：编纂时存的 [k, ox, oy]；早先的存档没有，按此人的行迹重算
   L.proj = function (ev) {
@@ -391,7 +401,7 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
   };
   // 底图 SVG 片段（画在地点之下）；t 为公历年（可带小数）。数据未齐返回 null
   L.basemap = function (ev, t) {
-    if (!ev.life || L.geoNeeds(ev).length || !L.proj(ev)) return null;
+    if (!ev.life || ev.life.civ === "west" || L.geoNeeds(ev).length || !L.proj(ev)) return null;
     const g = prep(ev), tr = L.terrAt(ev, t);
     const fOf = i => tr && !g.cells[i].nb ? tr.of(i) : null;
     const facs = {};
