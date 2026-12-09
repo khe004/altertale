@@ -6,14 +6,15 @@
   L.person = P;
 
   // 体量：小人物 5～9 件，大人物 10 件以上
-  L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）", pilot: "史料稀少（2～4 件，试点）" };
-  // 试点池：史料稀少的人（data/lives/pilot.js，选「史料稀少」时才载入），编纂时允许演绎细节
+  L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）", pilot: "史料稀少（2～4 件）" };
+  // 史料稀少的人（data/lives/pilot.js，与 index.js 一同载入）：亲历 2～4 件，编纂时允许演绎细节。
+  // 不限大小时也抽，按 THIN_WEIGHT 折算（1520 人是主池两倍多，折算后约三成抽到他们）
   L.THIN = 5;
   // 身份：池里君主约占四成（帝王亲历的大事最多），不限身份时君主按 RULER_WEIGHT 折算，抽中的机会约降到两成
   L.ROLES = { "": "不限身份", minister: "臣将文士", ruler: "君主", consort: "后妃" };
   const ROLE_NO = { minister: 0, ruler: 1, consort: 2 };
-  const RULER_WEIGHT = 0.35;
-  L.pool = (f = {}) => (f.size === "pilot" ? AT.lives.pilot || [] : AT.lives.people).filter(r =>
+  const RULER_WEIGHT = 0.35, THIN_WEIGHT = 0.15;
+  L.pool = (f = {}) => (f.size === "pilot" ? AT.lives.pilot || [] : f.size ? AT.lives.people : [...AT.lives.people, ...(AT.lives.pilot || [])]).filter(r =>
     (f.era == null || f.era === "" || AT.lives.eras[r[3]] === f.era) &&
     (!f.size || f.size === "pilot" || (f.size === "small" ? r[5] < 10 : r[5] >= 10)) &&
     (!f.role || (r[9] || 0) === ROLE_NO[f.role]));
@@ -21,7 +22,7 @@
     let pool = L.pool(f);
     if (not && pool.length > 1) pool = pool.filter(r => r[0] !== not);
     if (!pool.length) return null;
-    const w = r => !f.role && r[9] === 1 ? RULER_WEIGHT : 1;
+    const w = r => (!f.role && r[9] === 1 ? RULER_WEIGHT : 1) * (!f.size && r[5] < L.THIN ? THIN_WEIGHT : 1);
     let x = rand() * pool.reduce((n, r) => n + w(r), 0);
     for (const r of pool) { x -= w(r); if (x < 0) return P(r); }
     return P(pool[pool.length - 1]);
@@ -77,7 +78,7 @@
     return [...c].sort((a, b) => b[1] - a[1]).slice(0, n);
   };
 
-  // 换个视角：与此人同历大事、自己也在池里（抽签池或试点池）的人，[{p, shared, events}]，同历多的在前
+  // 换个视角：与此人同历大事、自己也在池里（主池或史料稀少）的人，[{p, shared, events}]，同历多的在前
   L.byLife = life => { const all = [...AT.lives.people, ...(AT.lives.pilot || [])]; const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
   L.related = (p, n = 6) => {
     const evs = L.events(p), all = [...AT.lives.people, ...(AT.lives.pilot || [])];
@@ -111,7 +112,7 @@
     const pl = new Map();
     for (const e of [...evs, ...stops].sort((a, b) => a.y - b.y || a.mo - b.mo)) { const k = e.p.split(/[、·]/)[0]; if (!pl.has(k)) pl.set(k, { n: 0, ll: e.ll, m: e.m }); pl.get(k).n++; }
     const places = [...pl].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => ({ name: k, ll: v.ll, m: v.m }));
-    // 史料稀少（试点）：亲历不足 L.THIN 件，要靠同僚的经历与当时大事撑起一生，编纂时允许演绎细节
+    // 史料稀少：亲历不足 L.THIN 件，要靠同僚的经历与当时大事撑起一生，编纂时允许演绎细节
     const thin = evs.length < L.THIN;
     // 同期他人的大事：此人在世、所在各卷、不涉及此人的战事与政事，至多 24 条，人多的优先；
     // 史料稀少时窗口放宽到生卒（不详则前后各十年），至多 32 条，同场人物参与的优先

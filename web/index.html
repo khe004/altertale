@@ -445,6 +445,7 @@ details.rd-order[open] summary { margin-bottom: 0.3rem; }
 <script src="data/eras/qianli.js"></script>
 <script src="engine.js"></script>
 <script src="data/lives/index.js"></script>
+<script src="data/lives/pilot.js"></script>
 <script src="life.js"></script>
 <script src="shelf.js"></script>
 <script>
@@ -1300,7 +1301,7 @@ function renderRelated() {
   const rel = AT.life.related(p);
   if (!rel.length) return "";
   return `<section class="related"><h4>换个视角</h4><p class="rp-m">这些人与${esc(p.name)}同历大事，也可以抽来扮演，把同一段故事从另一边再走一遍。</p>
-    <ul>${rel.map((r, i) => `<li><div><b>${esc(r.p.name)}</b><span class="rp-m">　${esc(r.p.role)} · ${esc(r.p.life || "生卒不详")} · 亲历 ${r.p.n} 件${r.p.n < AT.life.THIN ? "（史料稀少，试点）" : ""}</span></div>
+    <ul>${rel.map((r, i) => `<li><div><b>${esc(r.p.name)}</b><span class="rp-m">　${esc(r.p.role)} · ${esc(r.p.life || "生卒不详")} · 亲历 ${r.p.n} 件${r.p.n < AT.life.THIN ? "（史料稀少）" : ""}</span></div>
       <div class="rp-m">同历：${esc(r.events.slice(0, 3).join("、"))}${r.events.length > 3 ? ` 等 ${r.events.length} 件` : ""}</div>
       <button class="ui-btn" type="button" data-relate="${i}">以此人开局</button></li>`).join("")}</ul></section>`;
 }
@@ -1557,7 +1558,7 @@ function renderLifeCard() {
     <p class="rp-m">见于华夏舆图 ${vols.map(b => `卷${cn(b[5])}《${esc(b[1])}》`).join("、")}；亲历大事 ${evs.length} 件（${Object.entries(by).map(([k, n]) => `${KN[k] || k} ${n}`).join("、")}），${esc(L.year(evs[0].y))}至${esc(L.year(evs[evs.length - 1].y))}。常相交集的人：${co.map(([n, c]) => `${esc(n)}（${c}）`).join("、")}。</p>
     <details class="events"><summary>史书里的一生 · ${evs.length} 件（会剧透结局）</summary><ul>${evs.map(e => `<li><span class="when">${esc(L.year(e.y))}${e.mo ? e.mo + " 月" : ""}${e.cal ? ` · ${esc(e.cal.split(" · ")[0])}` : ""}</span><b>${esc(e.t)}</b>（${esc(e.p)}${e.m ? "，" + esc(e.m) : ""}）<div class="life-ev">${esc(L.plain(e.d))}</div></li>`).join("")}</ul></details>
     ${lifePick.compiling ? `<p class="writing"><span>正在编纂这一生：理出关键节点、人物与开局（约一两分钟，期间屏幕保持常亮）<span class="dots"></span><br><span id="lifeProg" class="rp-m"></span></span><button class="ui-btn" id="lifeStop" type="button">不编了</button></p>`
-      : `<p><button class="primary" id="lifeStart" type="button" ${llm ? "" : "disabled"}>以此人开局</button> ${llm ? `<span class="rp-m">先调一次模型编纂这一生，然后从第一件大事之前开始。${p.n < AT.life.THIN ? `此人史料稀少（试点）：只有 ${p.n} 件史实，其余经历由编纂据时势与同僚经历演绎，原著轨上会标明「演绎」。` : ""}</span>` : `<span class="rp-m">要先接上模型：在 claude.ai 里打开，或在「存档与设置」里填 Key。</span>`}</p>`}
+      : `<p><button class="primary" id="lifeStart" type="button" ${llm ? "" : "disabled"}>以此人开局</button> ${llm ? `<span class="rp-m">先调一次模型编纂这一生，然后从第一件大事之前开始。${p.n < AT.life.THIN ? `此人史料稀少：只有 ${p.n} 件史实，其余经历由编纂据时势与同僚经历演绎，原著轨上会标明「演绎」。` : ""}</span>` : `<span class="rp-m">要先接上模型：在 claude.ai 里打开，或在「存档与设置」里填 Key。</span>`}</p>`}
   </div>`;
 }
 
@@ -1620,7 +1621,7 @@ function renderIntro() {
       </section>`; }).join("")}`)}
     ${pane("life", homePick.tab, AT.lives ? `
     ${AT.lives ? `<section class="era-pick first" id="lifePick">
-        <h2><span class="era-no">随机一生 · 试点</span>历史人物的一生<small>据华夏舆图 · ${AT.lives.people.length} 人</small></h2>
+        <h2><span class="era-no">随机一生 · 试点</span>历史人物的一生<small>据华夏舆图 · ${AT.lives.people.length + (AT.lives.pilot || []).length} 人</small></h2>
         <p class="tag">抽一个历史人物，你就是此人。此人亲历的大事是这一生的骨架：照史书走，就照史书发生；改一个选择，此后的一生重新推演。</p>
         <div class="life-ctl">
           <select id="lifeEra"><option value="">不限朝代</option>${AT.lives.eras.filter(e => AT.life.pool({ era: e }).length).map(e => `<option${e === lifePick.era ? " selected" : ""}>${esc(e)}</option>`).join("")}</select>
@@ -1939,12 +1940,12 @@ function bindIntro() {
     $("#lifeEra").onchange = e => { lifePick.era = e.target.value; count(); };
     $("#lifeSize").onchange = async e => {
       lifePick.size = e.target.value;
-      if (lifePick.size === "pilot" && !AT.lives.pilot) { $("#lifeCount").textContent = "载入中…"; try { await lifeScript("pilot"); } catch (x) { $("#lifeCount").textContent = "试点名单没载入"; return; } }
+      if (lifePick.size === "pilot" && !AT.lives.pilot) { $("#lifeCount").textContent = "载入中…"; try { await lifeScript("pilot"); } catch (x) { $("#lifeCount").textContent = "史料稀少名单没载入"; return; } }
       count();
     };
     $("#lifeRole").onchange = e => { lifePick.role = e.target.value; count(); };
     $("#lifePull").onchange = e => { lifePick.pull = e.target.value; $("#lifePullNote").textContent = PULL_NOTE[lifePick.pull]; };
-    // 直接选人：输入框联想主池（试点池载入后也算），找不到时先载入试点池再找
+    // 直接选人：输入框联想主池与史料稀少的人（pilot.js 随页载入；万一没载入，找不到时再补载）
     const names = () => { const seen = new Set(); $("#lifeNames").innerHTML = [...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => !seen.has(r[0]) && seen.add(r[0])).map(r => `<option value="${esc(r[0])}">${esc(`${r[2] || ""} ${r[8] || ""}`.trim().slice(0, 40))}</option>`).join(""); };
     names();
     const choose = async () => {
