@@ -21,7 +21,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: <当前会话链接>
   ```
-- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 124，随机一生补全君主、后妃身份），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
+- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 125，随机一生接入华夏舆图的行迹补点），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
 - 发布：`file_path` = `web/index.html`，`url` 填上面的链接，`files` 映射：
   `data/characters.js`、`data/background.js`、`data/eras/ruchuan.js`、`data/eras/hanzhong.js`、`data/eras/jingzhou.js`、`data/eras/fujingzhou.js`、`data/eras/beifa.js`、`data/eras/yiling.js`、`data/eras/dongxi.js`、`data/eras/kongming.js`、`data/eras/nanzheng.js`、`data/eras/qishan.js`、`data/eras/zaichu.js`、`data/eras/wuzhang.js`、`data/eras/guanzhong.js`、`data/eras/qianli.js`、`engine.js` → 对应的 `web/...` 文件。
   新对话第一次发布会被拒（"没读过已发布内容"）：先用 Artifact `read` + `path` 读回被点名的文件，确认与上一个提交一致后再发。
@@ -48,7 +48,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 ## 随机一生（华夏舆图，2026-12 起，进行中）
 
 - 设想：抽一个华夏舆图（khe004/huaxia_map）里的历史人物，玩家扮演此人，此人亲历的事件做史实节拍；照史走快进，关键节点拍板，偏离后自由推演。作者已定：扮演此人、关键节点拍板。设计文档：https://claude.ai/artifact/TFb4kSTqZneMw4UQSRn7Vz
-- 数据：在 huaxia_map 跑 `node build-series.mjs`，再跑 `node tools/import-huaxia.mjs [huaxia_map 目录]`，生成 `web/data/lives/index.js`（抽签池：在世亲历≥5 件、去上古、止于 1911 年，627 人）和各卷分包 `web/data/lives/<卷>.js`（开局页抽中谁才载入）。不要手改这些文件。
+- 数据：在 huaxia_map 跑 `node build-series.mjs`，再跑 `node tools/import-huaxia.mjs [huaxia_map 目录]`，生成 `web/data/lives/index.js`（抽签池：在世亲历≥5 件、去上古、止于 1911 年，628 人）和各卷分包 `web/data/lives/<卷>.js`（开局页抽中谁才载入）。不要手改这些文件。分卷包的人物带华夏舆图的行迹补点（`books/_stops.js`：没有单独成事的任职、贬谪、居住地点，如刘禹锡的苏州、汝州、同州刺史），编纂时进地点表、编纂提示的【行迹】一节与时代设定，照史走时据此安排此人身在何处。
 - `web/life.js`（`AT.life`）：抽人、取亲历事件（按所在卷区分同名异人，去掉身后提及，交界重复去重）、同场人物。开局页「随机一生」标签能抽人、看命签与一生事件，「以此人开局」可用。
 - 开局页（Version 106 起）分四个标签：蜀汉篇（内分刘备·时代一至四、孔明·时代五至八、幻想开局三个小标签）、人物剧本、随机一生、存档与设置；「继续上次的故事」在标签上方。切换只改显隐，所选标签记在本机 localStorage `altertale-home-tab`。新时代按 `CANON_ORDER` 前四/后四分进刘备、孔明。
 - 发布时 `files` 要加 `life.js`、`data/lives/index.js` 和全部分卷包。`tools/check.js` 第 4 部分校验抽签池。
