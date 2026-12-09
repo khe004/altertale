@@ -21,7 +21,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: <当前会话链接>
   ```
-- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 126，史料稀少的人正式上线，不限大小时约三成抽到），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
+- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 127，随机一生加西方十二人，西方史传笔调；Version 126 史料稀少的人正式上线），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
 - 发布：`file_path` = `web/index.html`，`url` 填上面的链接，`files` 映射：
   `data/characters.js`、`data/background.js`、`data/eras/ruchuan.js`、`data/eras/hanzhong.js`、`data/eras/jingzhou.js`、`data/eras/fujingzhou.js`、`data/eras/beifa.js`、`data/eras/yiling.js`、`data/eras/dongxi.js`、`data/eras/kongming.js`、`data/eras/nanzheng.js`、`data/eras/qishan.js`、`data/eras/zaichu.js`、`data/eras/wuzhang.js`、`data/eras/guanzhong.js`、`data/eras/qianli.js`、`engine.js` → 对应的 `web/...` 文件。
   新对话第一次发布会被拒（"没读过已发布内容"）：先用 Artifact `read` + `path` 读回被点名的文件，确认与上一个提交一致后再发。
@@ -171,6 +171,6 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - 数据：华夏舆图姊妹篇西方舆图（huaxia_map `YUTU_SERIES=series/west node build-series.mjs`），`node tools/import-west.mjs` 写出 `web/data/lives/west/`（AT.lives.west，416 人，卷 id 为 `west/<卷>`，暂无底图与疆域，不进随机抽签）。
 - 行末多一位文明标记 `west`，编纂后存为 `era.life.civ`。engine.js `westNarrate`：仿普鲁塔克（公元 500 年前）或茨威格、大仲马（之后）的中译本，章名代替回目，称谓用当地头衔。华夏人物与三国线提示逐字不变。
 - playtest：`--life 恺撒 --narrate 3` 可顺带写出前几回正文看文风。
-- 上网页（Version 127）：life.js `L.WEST` 列十二位史料较多、身份各异的人（伯利克利、汉尼拔、恺撒、西塞罗、但丁、贞德、哥伦布、米开朗琪罗、马丁·路德、伽利略、富兰克林、拿破仑），值是命签上的身份。开局页「随机一生」单列一排按钮，输入框也能联想；不进随机抽签。`west/index.js` 点这些人或读到西方的局时才载入（`lifeWestLoad`）；其余四百多人仍只在 playtest 里用。
+- 上网页（Version 127，发布时 `files` 加 `data/lives/west/index.js` 与十二人用到的 18 个西方分卷包）：life.js `L.WEST` 列十二位史料较多、身份各异的人（伯利克利、汉尼拔、恺撒、西塞罗、但丁、贞德、哥伦布、米开朗琪罗、马丁·路德、伽利略、富兰克林、拿破仑），值是命签上的身份。开局页「随机一生」单列一排按钮，输入框也能联想；不进随机抽签。`west/index.js` 点这些人或读到西方的局时才载入（`lifeWestLoad`）；其余四百多人仍只在 playtest 里用。
 - 西方人物没有底图（`geoNeeds`、`basemap` 跳过），地图只画地点；「换个视角」只在这十二人里找。名单第二栏是外文原名，不当表字（`P` 里置空），免得提示里出现"字 Galileo Galilei"。
 - 推演提示里随机一生新加的核对规则（年号干支、贬所、诗文名篇、他朝官名）对西方人物换成公元、流放地、著作画作发明发现、别国别时代头衔；说书第 6 条补上年岁生死行踪一致、已故者不出场。华夏人物的提示逐字不变（用四个编纂样本比对过）。
