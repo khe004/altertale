@@ -355,53 +355,88 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
 
   // ---------- 底图：海陆、今地级区拼块按当时疆域上色、河流湖泊（华夏舆图 basemaps/china 与各卷疆域） ----------
   // 需要的数据：geo.js 与此人所在各卷的分卷包（疆域在分卷包的 terr 里）；没载入时返回 null，由页面载入后重画
-  // 西方人物的地图没有底图，只画地点，不必守经纬度比例：画时按"离中心越远压得越狠"重排，再把地名标签挤开。
-  // 存档里存的是等比投影的坐标，这里只改画法，旧存档也跟着变好；驿程仍按实际公里数。
+  // 西方人物的地图：画时重新取景。存档里存的是等比坐标（编纂时把所有地点框进画面），一生大半在一处、
+  // 偶尔远行一两次（伯利克利在雅典，远征过埃及）时，近处的几处会挤成一团。这里只框住主要活动的地方，
+  // 远处的点贴在画框边上（方向不变）；地名标签逐个找不压字、不压点的位置，圆点不动。旧存档也跟着变好；驿程仍按实际公里数。
   const LAY = new WeakMap();
+  const X0 = 14, X1 = 392, Y0 = 16, Y1 = 226;
   L.layout = function (ev) {
     if (!ev || !ev.life || ev.life.civ !== "west") return ev ? ev.places : {};
     if (LAY.has(ev)) return LAY.get(ev);
     const names = Object.keys(ev.places), P0 = names.map(n => ev.places[n]);
     const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-    // 中心取各点距离之和最小的那一处（一生多半围着它转）
+    // 中心：各点距离之和最小的那一处
     let c = P0[0], best = Infinity;
     for (const a of P0) { const s = P0.reduce((n, b) => n + dist(a, b), 0); if (s < best) { best = s; c = a; } }
-    const R0 = 12;
-    let pts = P0.map((a, i) => {
-      const d = dist(a, c), r = R0 * Math.log(1 + d / R0);
-      const t = d > 0.5 ? Math.atan2(a[1] - c[1], a[0] - c[0]) : i * 2.4;
-      return [Math.cos(t) * (d > 0.5 ? r : 4), Math.sin(t) * (d > 0.5 ? r : 4)];
-    });
-    const W = names.map(n => 9 + 11 * [...n].length);   // 圆点右边 9 起是标签，字号 11
-    const X0 = 14, X1 = 392, Y0 = 18, Y1 = 224;
-    // 先等比缩放进画框（右边给标签留宽）
-    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-    const lw = Math.max(...W), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
-    const k = Math.min((X1 - X0 - lw) / Math.max(bx1 - bx0, 1), (Y1 - Y0) / Math.max(by1 - by0, 1), 6);
-    const ox = X0 + (X1 - X0 - lw - (bx1 - bx0) * k) / 2 - bx0 * k, oy = Y0 + (Y1 - Y0 - (by1 - by0) * k) / 2 - by0 * k;
-    pts = pts.map(p => [ox + p[0] * k, oy + p[1] * k]);
-    // 再把重叠的标签框推开：框为 [x-6, y-8, x+W, y+6]
-    const clamp = i => { pts[i][0] = Math.max(X0, Math.min(X1 - W[i], pts[i][0])); pts[i][1] = Math.max(Y0, Math.min(Y1, pts[i][1])); };
-    for (let it = 0; it < 300; it++) {
-      let moved = false;
-      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
-        const a = pts[i], b = pts[j];
-        const ox2 = Math.min(a[0] + W[i], b[0] + W[j]) - Math.max(a[0] - 6, b[0] - 6), oy2 = Math.min(a[1] + 6, b[1] + 6) - Math.max(a[1] - 8, b[1] - 8);
-        if (ox2 <= 0 || oy2 <= 0) continue;
-        moved = true;
-        if (oy2 <= ox2) { const s = (a[1] < b[1] || (a[1] === b[1] && i < j) ? -1 : 1) * (oy2 / 2 + 0.5); a[1] += s; b[1] -= s; }
-        else { const s = (a[0] < b[0] ? -1 : 1) * (ox2 / 2 + 0.5); a[0] += s; b[0] -= s; }
-        clamp(i); clamp(j);
+    // 主要活动范围：离中心不超过第七成那一处距离的 1.6 倍
+    const ds = P0.map(a => dist(a, c)).sort((a, b) => a - b), cut = Math.max(ds[Math.min(ds.length - 1, Math.floor(ds.length * 0.7))] * 1.6, 1);
+    const core = P0.filter(a => dist(a, c) <= cut);
+    const pj = ev.proj || [80, 0, 0], minSpan = pj[0] * 2.2;   // 至少看到方圆两度
+    let bx0 = Math.min(...core.map(a => a[0])), bx1 = Math.max(...core.map(a => a[0])), by0 = Math.min(...core.map(a => a[1])), by1 = Math.max(...core.map(a => a[1]));
+    if (bx1 - bx0 < minSpan) { const m = (bx0 + bx1) / 2; bx0 = m - minSpan / 2; bx1 = m + minSpan / 2; }
+    if (by1 - by0 < minSpan * 0.55) { const m = (by0 + by1) / 2; by0 = m - minSpan * 0.28; by1 = m + minSpan * 0.28; }
+    // 右边给地名留出约六个字的宽
+    const k = Math.min((X1 - X0 - 70) / (bx1 - bx0), (Y1 - Y0 - 16) / (by1 - by0));
+    const ox = X0 + (X1 - X0 - 70 - (bx1 - bx0) * k) / 2 - bx0 * k, oy = Y0 + 8 + (Y1 - Y0 - 16 - (by1 - by0) * k) / 2 - by0 * k;
+    const toPx = a => [ox + a[0] * k, oy + a[1] * k];
+    const cc = toPx(c);
+    // 画框外的点沿中心方向拉回框边
+    const inside = q => q[0] >= X0 && q[0] <= X1 && q[1] >= Y0 && q[1] <= Y1;
+    const pull = q => { if (inside(q)) return q; const dx = q[0] - cc[0], dy = q[1] - cc[1]; let t = 1; if (dx) t = Math.min(t, ((dx > 0 ? X1 - 4 : X0 + 4) - cc[0]) / dx); if (dy) t = Math.min(t, ((dy > 0 ? Y1 - 4 : Y0 + 4) - cc[1]) / dy); return [cc[0] + dx * t, cc[1] + dy * t]; };
+    const dots = P0.map(a => pull(toPx(a)).map(v => Math.round(v)));
+    const far = names.filter((n, i) => !inside(toPx(P0[i])));
+    // 地名：按地点表的先后（出现多的在前）逐个放，候选位置从右、左、上、下往外找，不压已放的字和别的圆点
+    const W = names.map(n => 11 * ([...n].length + (far.includes(n) ? 4 : 0)));   // 图外的点标签多"（图外）"四字
+    const boxes = [], hit = (b, o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
+    const dotBox = dots.map(([x, y]) => [x - 5, y - 5, x + 5, y + 5]);
+    const lab = {};
+    names.forEach((n, i) => {
+      const [x, y] = dots[i], w = W[i];
+      const cands = [];
+      for (const dy of [0, -11, 11, -20, 20, -30, 30, -42, 42]) { cands.push([x + 9, y + 4 + dy, "start"]); cands.push([x - 9, y + 4 + dy, "end"]); }
+      cands.push([x, y - 9, "middle"], [x, y + 17, "middle"]);
+      const boxOf = ([lx, ly, an]) => an === "start" ? [lx - 1, ly - 10, lx + w, ly + 3] : an === "end" ? [lx - w, ly - 10, lx + 1, ly + 3] : [lx - w / 2, ly - 10, lx + w / 2, ly + 3];
+      let pick = null, pickBad = Infinity;
+      for (const cd of cands) {
+        const b = boxOf(cd);
+        let bad = b[0] < 2 || b[2] > 398 || b[1] < 2 || b[3] > 234 ? 100 : 0;
+        for (const o of boxes) if (hit(b, o)) bad += 10;
+        dotBox.forEach((o, j) => { if (j !== i && hit(b, o)) bad += 5; });
+        if (bad < pickBad) { pick = cd; pickBad = bad; if (!bad) break; }
       }
-      if (!moved) break;
-    }
-    const out = Object.fromEntries(names.map((n, i) => [n, [Math.round(pts[i][0]), Math.round(pts[i][1])]]));
+      boxes.push(boxOf(pick));
+      lab[n] = pick.map(v => typeof v === "number" ? Math.round(v) : v);
+    });
+    const out = Object.fromEntries(names.map((n, i) => [n, dots[i]]));
+    Object.defineProperty(out, "toPx", { value: toPx });
+    Object.defineProperty(out, "lab", { value: lab });
+    Object.defineProperty(out, "far", { value: far });
     LAY.set(ev, out);
     return out;
   };
 
-  // 西方人物暂无底图（geo.js 只有华夏），地图只画地点
-  L.geoNeeds = ev => ev && ev.life && ev.life.civ !== "west" ? ["geo", ...ev.life.books].filter(id => id === "geo" ? !AT.lifeGeo : !AT.lifeBooks[id]) : [];
+  // 西方底图（data/lives/west/geo.js，AT.lifeGeoWest）：海、陆地与海岸线，按 L.layout 的取景画；经纬度先按存下的投影换成等比坐标
+  const WB = new WeakMap();
+  L.westBase = function (ev) {
+    const G = AT.lifeGeoWest, pj = L.proj(ev);
+    if (!G || !pj) return null;
+    if (WB.has(ev)) return WB.get(ev);
+    const [k, ox, oy] = pj, toPx = L.layout(ev).toPx;
+    const arc = G.arcs.map(a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(toPx([ox + a[i] / 100 * k, oy - a[i + 1] / 100 * k])); return o; });
+    // 只画画框附近的环与海岸
+    const box = pts => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return [x0, y0, x1, y1]; };
+    const ab = arc.map(box), vis = b => b[2] > -30 && b[0] < 430 && b[3] > -30 && b[1] < 266;
+    const str = pts => pts.map(q => q[0].toFixed(1) + "," + q[1].toFixed(1));
+    const land = G.rings.filter(r => vis(r.reduce((b, a) => { const c = ab[a < 0 ? ~a : a]; return [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[2]), Math.max(b[3], c[3])]; }, [1e9, 1e9, -1e9, -1e9])))
+      .map(r => "M" + r.flatMap((a, j) => { const s2 = str(a < 0 ? arc[~a].slice().reverse() : arc[a]); return j ? s2.slice(1) : s2; }).join("L") + "Z").join("");
+    const coast = G.coast.filter(i => vis(ab[i])).map(i => "M" + str(arc[i]).join("L")).join("");
+    const svg = `<rect x="-20" y="-20" width="440" height="276" class="bm-sea"/><path d="${land}" class="bm-land" style="stroke:none"/><path d="${coast}" class="bm-coast"/>`;
+    WB.set(ev, svg);
+    return svg;
+  };
+
+  // 西方人物的底图另有一份（west/geo.js），见 L.westBase
+  L.geoNeeds = ev => ev && ev.life && ev.life.civ === "west" ? (AT.lifeGeoWest ? [] : ["west/geo"]) : ev && ev.life ? ["geo", ...ev.life.books].filter(id => id === "geo" ? !AT.lifeGeo : !AT.lifeBooks[id]) : [];
   const G = {};   // 按时代缓存：投影后的拼块路径、弧的两侧
   // 投影：编纂时存的 [k, ox, oy]；早先的存档没有，按此人的行迹重算
   L.proj = function (ev) {
@@ -449,7 +484,8 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
   };
   // 底图 SVG 片段（画在地点之下）；t 为公历年（可带小数）。数据未齐返回 null
   L.basemap = function (ev, t) {
-    if (!ev.life || ev.life.civ === "west" || L.geoNeeds(ev).length || !L.proj(ev)) return null;
+    if (ev.life && ev.life.civ === "west") return L.geoNeeds(ev).length ? null : L.westBase(ev);
+    if (!ev.life || L.geoNeeds(ev).length || !L.proj(ev)) return null;
     const g = prep(ev), tr = L.terrAt(ev, t);
     const fOf = i => tr && !g.cells[i].nb ? tr.of(i) : null;
     const facs = {};

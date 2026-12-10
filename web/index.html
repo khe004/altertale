@@ -1435,9 +1435,11 @@ function renderMap(places, ev = era(), path = [], date = "") {
   const nodes = Object.entries(POS).map(([name, [x, y]]) => {
     const h = places[name] || Object.values(ev.starts)[0].state.places[name] || "争";
     const color = `var(${fac[h] || "--war"})`;
-    const right = x > 360 && !(ev.life && ev.life.civ === "west");   // 西方人物的标签已在画框里排好
+    const right = x > 360;
+    // 西方人物：地名位置由 AT.life.layout 排好（不压字、不压点）
+    const [lx, ly, an] = (POS.lab && POS.lab[name]) || [right ? x - 9 : x + 9, y + 4, right ? "end" : "start"];
     return `<g><circle cx="${x}" cy="${y}" r="${name === ev.capital ? 7 : 5}" fill="${color}" stroke="var(--paper)" stroke-width="1.5"/>
-      <text x="${right ? x - 9 : x + 9}" y="${y + 4}" font-size="11" fill="var(--ink)" text-anchor="${right ? "end" : "start"}">${name}</text></g>`;
+      ${Math.abs(ly - y - 4) > 6 || an === "middle" ? `<line x1="${x}" y1="${y}" x2="${an === "middle" ? lx : lx + (an === "end" ? 2 : -2)}" y2="${ly - 4}" stroke="var(--muted)" stroke-width="0.6"/>` : ""}<text x="${lx}" y="${ly}" font-size="11" fill="var(--ink)" text-anchor="${an}">${name}${POS.far && POS.far.includes(name) ? "（图外）" : ""}</text></g>`;
   }).join("");
   return `<svg viewBox="0 0 400 236" role="img" aria-label="${esc(ev.mapTitle)}图">
     ${base}
