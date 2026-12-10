@@ -389,13 +389,13 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
       description: "Start a streaming story generation job via local agy CLI.",
       inputSchema: {
         prompt: z.string(),
-        tier: z.enum(["default", "quick", "complex"]).optional(),
-        model: z.string().optional(),
+        tier: z.enum(["default", "quick", "complex"]).nullish(),
+        model: z.string().nullish(),
       },
       _meta: APP_ONLY,
     },
     async ({ prompt, tier, model }) => {
-      const started = jobs.startJob({ prompt, tier: tier || "default", model });
+      const started = jobs.startJob({ prompt, tier: tier || "default", model: model || undefined });
       return jsonResult(started);
     },
   );
@@ -440,17 +440,24 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
       inputSchema: {
         kind: z.enum(["decide", "narrate", "transition", "compileLife"]),
         gameSnapshot: z.any().optional(),
-        decision: z.string().optional(),
-        preset: z.array(z.any()).optional(),
-        chapterIndex: z.number().int().min(0).optional(),
+        decision: z.string().nullish(),
+        preset: z.array(z.any()).nullish(),
+        chapterIndex: z.number().int().min(0).nullish(),
         person: z.any().optional(),
-        pull: z.string().optional(),
+        pull: z.string().nullish(),
       },
       _meta: APP_ONLY,
     },
     async (args) => {
       try {
-        return jsonResult(await turnManager.startTask(args));
+        const cleanArgs = {
+          ...args,
+          decision: args.decision ?? undefined,
+          preset: Array.isArray(args.preset) ? args.preset : undefined,
+          chapterIndex: args.chapterIndex ?? undefined,
+          pull: args.pull ?? undefined,
+        };
+        return jsonResult(await turnManager.startTask(cleanArgs));
       } catch (err) {
         return errorResult(err?.message || String(err));
       }

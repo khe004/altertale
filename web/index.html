@@ -1160,12 +1160,14 @@ async function decide(decision, preset) {
   if (window.AT_HOST && window.AT_HOST.turn) {
     lastError = null;
     try {
-      const started = await window.AT_HOST.turn.start({ kind: "decide", gameSnapshot: game, decision, preset });
+      const payload = { kind: "decide", gameSnapshot: game, decision };
+      if (Array.isArray(preset) && preset.length) payload.preset = preset;
+      const started = await window.AT_HOST.turn.start(payload);
       if (started && started.alreadyCompleted && started.game) return applyCompletedHostGame(started.game, "decide");
       const task = started && started.alreadyRunning ? started.activeTask : started;
       if (task && task.taskId) return await attachHostTurn(task);
     } catch (e) {
-      lastError = { code: "unknown", message: (e && e.message) || String(e) };
+      lastError = { code: "unknown", decision, message: (e && e.message) || String(e) };
       render();
       return;
     }
@@ -1402,6 +1404,7 @@ function errorCopy(e) {
   if (c === "truncated") return "这一段推演太长，被截断了。可以重新推演。";
   if (c === "no_state" || c === "no_choices" || e instanceof SyntaxError) return "推演结果不完整，可以重新推演这一回。";
   if (c === "empty_completion") return "说书人没写出东西。";
+  if (e && e.message) return `驿路不通（${String(e.message).slice(0, 120)}）。可以重试。`;
   return "驿路不通（连接出错）。可以重试。";
 }
 
@@ -2548,7 +2551,7 @@ function bindStory() {
   const stop = $("#stopBtn");
   if (stop) stop.onclick = () => ctl && ctl.abort();
   const retry = $("#retryBtn");
-  if (retry) retry.onclick = () => decide(game.pending || "");
+  if (retry) retry.onclick = () => decide(game.pending || (lastError && lastError.decision) || "");
   const nb = $("#nextBtn");
   if (nb) nb.onclick = transition;
   document.querySelectorAll("[data-gap]").forEach(b => b.onclick = () => { const c = game.gap.choices[+b.dataset.gap]; gapDecide(c.plan ? `${c.label}：${c.plan}` : c.label); });

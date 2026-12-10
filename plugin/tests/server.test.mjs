@@ -177,6 +177,15 @@ test("MCP server exposes ui:// resource, entrypoints, bootstrap, and life loader
   assert.equal(lifeResult.structuredContent.kind, "pilot");
   assert.ok(lifeResult.structuredContent.data.length > 0);
 
+  // Regression: Random Life ch1 choices have routes: [], so E.choiceRoutes() returns null;
+  // altertale_turn_start must accept preset: null without Zod -32602 validation failure.
+  const startNullPreset = await client.callTool({
+    name: "altertale_turn_start",
+    arguments: { kind: "decide", gameSnapshot: null, decision: "", preset: null },
+  });
+  assert.equal(startNullPreset.isError, true);
+  assert.ok(!(startNullPreset.content?.[0]?.text || "").includes("Expected array, received null"));
+
   await client.close();
   await server.close();
 });
