@@ -120,7 +120,10 @@
     // 地点：亲历事件与行迹补点的地名，按出现次数取前 14 个，同名取第一处坐标
     const pl = new Map();
     for (const e of [...evs, ...stops].sort((a, b) => a.y - b.y || a.mo - b.mo)) { const k = e.p.split(/[、·]/)[0]; if (!pl.has(k)) pl.set(k, { n: 0, ll: e.ll, m: e.m }); pl.get(k).n++; }
-    const places = [...pl].sort((a, b) => b[1].n - a[1].n).slice(0, 14).map(([k, v]) => ({ name: k, ll: v.ll, m: v.m }));
+    let places = [...pl].sort((a, b) => b[1].n - a[1].n).map(([k, v]) => ({ name: k, ll: v.ll, m: v.m }));
+    // 西方舆图常把一城里的几处（雅典卫城、狄奥尼索斯剧场、凯拉米克斯）各记一点：十五公里内的并进出现最多的那处
+    if (p.civ === "west") places = places.filter((x, i) => !places.slice(0, i).some(y => km(x.ll, y.ll) < 15));
+    places = places.slice(0, 14);
     // 史料稀少：亲历不足 L.THIN 件，要靠同僚的经历与当时大事撑起一生，编纂时允许演绎细节
     const thin = evs.length < L.THIN;
     // 同期他人的大事：此人在世、所在各卷、不涉及此人的战事与政事，至多 24 条，人多的优先；
@@ -352,6 +355,51 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
 
   // ---------- 底图：海陆、今地级区拼块按当时疆域上色、河流湖泊（华夏舆图 basemaps/china 与各卷疆域） ----------
   // 需要的数据：geo.js 与此人所在各卷的分卷包（疆域在分卷包的 terr 里）；没载入时返回 null，由页面载入后重画
+  // 西方人物的地图没有底图，只画地点，不必守经纬度比例：画时按"离中心越远压得越狠"重排，再把地名标签挤开。
+  // 存档里存的是等比投影的坐标，这里只改画法，旧存档也跟着变好；驿程仍按实际公里数。
+  const LAY = new WeakMap();
+  L.layout = function (ev) {
+    if (!ev || !ev.life || ev.life.civ !== "west") return ev ? ev.places : {};
+    if (LAY.has(ev)) return LAY.get(ev);
+    const names = Object.keys(ev.places), P0 = names.map(n => ev.places[n]);
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    // 中心取各点距离之和最小的那一处（一生多半围着它转）
+    let c = P0[0], best = Infinity;
+    for (const a of P0) { const s = P0.reduce((n, b) => n + dist(a, b), 0); if (s < best) { best = s; c = a; } }
+    const R0 = 12;
+    let pts = P0.map((a, i) => {
+      const d = dist(a, c), r = R0 * Math.log(1 + d / R0);
+      const t = d > 0.5 ? Math.atan2(a[1] - c[1], a[0] - c[0]) : i * 2.4;
+      return [Math.cos(t) * (d > 0.5 ? r : 4), Math.sin(t) * (d > 0.5 ? r : 4)];
+    });
+    const W = names.map(n => 9 + 11 * [...n].length);   // 圆点右边 9 起是标签，字号 11
+    const X0 = 14, X1 = 392, Y0 = 18, Y1 = 224;
+    // 先等比缩放进画框（右边给标签留宽）
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const lw = Math.max(...W), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+    const k = Math.min((X1 - X0 - lw) / Math.max(bx1 - bx0, 1), (Y1 - Y0) / Math.max(by1 - by0, 1), 6);
+    const ox = X0 + (X1 - X0 - lw - (bx1 - bx0) * k) / 2 - bx0 * k, oy = Y0 + (Y1 - Y0 - (by1 - by0) * k) / 2 - by0 * k;
+    pts = pts.map(p => [ox + p[0] * k, oy + p[1] * k]);
+    // 再把重叠的标签框推开：框为 [x-6, y-8, x+W, y+6]
+    const clamp = i => { pts[i][0] = Math.max(X0, Math.min(X1 - W[i], pts[i][0])); pts[i][1] = Math.max(Y0, Math.min(Y1, pts[i][1])); };
+    for (let it = 0; it < 300; it++) {
+      let moved = false;
+      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+        const a = pts[i], b = pts[j];
+        const ox2 = Math.min(a[0] + W[i], b[0] + W[j]) - Math.max(a[0] - 6, b[0] - 6), oy2 = Math.min(a[1] + 6, b[1] + 6) - Math.max(a[1] - 8, b[1] - 8);
+        if (ox2 <= 0 || oy2 <= 0) continue;
+        moved = true;
+        if (oy2 <= ox2) { const s = (a[1] < b[1] || (a[1] === b[1] && i < j) ? -1 : 1) * (oy2 / 2 + 0.5); a[1] += s; b[1] -= s; }
+        else { const s = (a[0] < b[0] ? -1 : 1) * (ox2 / 2 + 0.5); a[0] += s; b[0] -= s; }
+        clamp(i); clamp(j);
+      }
+      if (!moved) break;
+    }
+    const out = Object.fromEntries(names.map((n, i) => [n, [Math.round(pts[i][0]), Math.round(pts[i][1])]]));
+    LAY.set(ev, out);
+    return out;
+  };
+
   // 西方人物暂无底图（geo.js 只有华夏），地图只画地点
   L.geoNeeds = ev => ev && ev.life && ev.life.civ !== "west" ? ["geo", ...ev.life.books].filter(id => id === "geo" ? !AT.lifeGeo : !AT.lifeBooks[id]) : [];
   const G = {};   // 按时代缓存：投影后的拼块路径、弧的两侧
