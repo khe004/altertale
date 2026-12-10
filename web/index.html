@@ -1438,7 +1438,7 @@ function render() {
   let html = `<div class="story">${renderPast()}`;
   game.chapters.forEach((c, i) => {
     const known = (c.state.events || []).filter(e => e.known !== false || done);
-    const head = `<div class="chapter-head"><div class="seal">${cn(i + 1)}</div><h2>${esc(c.title.replace(/^第[^回]*回\s*/, ""))}</h2></div>`;
+    const head = `<div class="chapter-head"><div class="seal">${cn(i + 1)}</div><h2>${esc(c.title.replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, ""))}</h2></div>`;
     const body = c.text ? `${head}<div class="body">${paras(c.text)}</div>`
       : busy === "narrate" && narrating === i
         ? `<p class="writing" id="writing"><span>军情已定，说书人正在构思<span class="dots"></span></span><button class="ui-btn" id="stopBtn" type="button">先不写了</button></p><div class="body" id="liveBody">${head}</div>`
@@ -1505,7 +1505,7 @@ function renderStream() {
   if (!streamText) return;
   const { title, text } = E.splitStory(streamText);
   $("#writing").firstElementChild.innerHTML = `说书人正在落笔<span class="dots"></span>`;
-  body.innerHTML = `<div class="chapter-head"><div class="seal">${cn(narrating + 1)}</div><h2>${esc(title.replace(/^第[^回]*回\s*/, ""))}</h2></div>${paras(text)}`;
+  body.innerHTML = `<div class="chapter-head"><div class="seal">${cn(narrating + 1)}</div><h2>${esc(title.replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, ""))}</h2></div>${paras(text)}`;
 }
 
 // 人物剧本：玩家就是主角本人，没有方略与授权、军师拟令；亲手写的行动一律先审一遍（做不做得到、合不合主角的为人）
@@ -1730,7 +1730,7 @@ function renderPersonaPanel(st) {
       : `<p>此刻另有 ${(st.hidden || []).length} 条${esc(P)}不知道的暗线；正文中已埋下 ${game.chapters.reduce((n, c) => n + (c.state.foreshadow || []).length, 0)} 处伏笔，终章逐条揭晓。</p><p><button class="redo-link" id="peekBtn" type="button">现在就看</button></p>`}
       ${peek && !done ? `<ul>${game.chapters.flatMap((c, i) => (c.state.foreshadow || []).map(f => `<li>第${cn(i + 1)}回「${esc(f.line)}」：${esc(f.truth)}</li>`)).join("")}</ul>` : ""}</section>
     ${renderUsage()}
-    <section><h3>纪事</h3><ol class="chron">${game.chapters.map(c => `<li>${esc(c.state.chronicle || c.title.replace(/^第[^回]*回\s*/, ""))}</li>`).join("")}</ol></section>`;
+    <section><h3>纪事</h3><ol class="chron">${game.chapters.map(c => `<li>${esc(c.state.chronicle || c.title.replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, ""))}</li>`).join("")}</ol></section>`;
 }
 
 function renderPanel(st) {
@@ -1754,7 +1754,7 @@ function renderPanel(st) {
       : `<p>此刻另有 ${(st.hidden || []).length} 条${esc(E.playerTitle(game))}不知道的暗线；正文中已埋下 ${game.chapters.reduce((n, c) => n + (c.state.foreshadow || []).length, 0)} 处伏笔，终章逐条揭晓。</p><p><button class="redo-link" id="peekBtn" type="button">现在就看</button></p>`}
       ${peek && !done ? `<ul>${game.chapters.flatMap((c, i) => (c.state.foreshadow || []).map(f => `<li>第${cn(i + 1)}回「${esc(f.line)}」：${esc(f.truth)}</li>`)).join("")}</ul>` : ""}</section>
     ${renderUsage()}
-    <section><h3>纪事</h3><ol class="chron">${game.chapters.map(c => `<li>${esc(c.state.chronicle || c.title.replace(/^第[^回]*回\s*/, ""))}</li>`).join("")}</ol></section>`;
+    <section><h3>纪事</h3><ol class="chron">${game.chapters.map(c => `<li>${esc(c.state.chronicle || c.title.replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, ""))}</li>`).join("")}</ol></section>`;
 }
 
 // ev：画哪个时代的地图（世界图谱看历代时用）；path：玩家走过的地名，画成一条朱线
@@ -2187,7 +2187,7 @@ function renderAtlas() {
     body = `<div class="at-wl">${wl.map(s => `<section>
       <h4>${esc(s.era)}<small>起于「${esc(s.start)}」${s.rails ? "，原著开局" : ""}</small></h4>
       <ol>${s.chapters.map(c => `<li><span class="rp-m">${c.i ? `第${cn(c.i + 1)}回` : "开局"}</span>${c.decision ? `<span class="tk ${c.track}">${c.track === "原著" ? "照原著" : c.track === "分岔" ? "由此改写" : "自由推演"}</span>` : "<span></span>"}
-        <span>${esc(c.chronicle || c.title.replace(/^第[^回]*回\s*/, ""))}${c.decision ? `<br><span class="dec">${esc(c.who)}：${esc(c.decision.length > 90 ? c.decision.slice(0, 90) + "……" : c.decision)}</span>` : ""}${c.ending ? `<br><b>终章「${esc(c.ending.title)}」</b><span class="rp-m">　${esc(c.ending.type || "")}${c.ending.total != null ? ` ${c.ending.total}分` : ""}</span>` : ""}</span></li>
+        <span>${esc(c.chronicle || c.title.replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, ""))}${c.decision ? `<br><span class="dec">${esc(c.who)}：${esc(c.decision.length > 90 ? c.decision.slice(0, 90) + "……" : c.decision)}</span>` : ""}${c.ending ? `<br><b>终章「${esc(c.ending.title)}」</b><span class="rp-m">　${esc(c.ending.type || "")}${c.ending.total != null ? ` ${c.ending.total}分` : ""}</span>` : ""}</span></li>
         ${s.abandoned.filter(x => x.at === c.i).map(x => `<div class="ab">另一条路（已放弃）：${esc(x.decision.slice(0, 60))}${x.decision.length > 60 ? "……" : ""} → ${esc(x.reached)}</div>`).join("")}`).join("")}</ol></section>`).join("")}</div>
       <p class="at-note">"由此改写"是本时代第一道与原著不同的命令；之后的回合都是自由推演。回到某回另作决断时，丢下的那条路也记在这里。</p>`;
   }
@@ -2717,7 +2717,7 @@ function upgrade(g) {
   if (g.rail === undefined && g.chapters.length > 1) g.rail = false;
   // 说书里夹着草稿和"以下为正式正文"的旧存档：只留最后一遍
   for (const c of [...(g.past || []).flatMap(p => p.chapters || []), ...g.chapters]) {
-    if (!c.text || !/(^|\n)\s*(#+\s*)?第[一二三四五六七八九十百零〇\d]+回[\s　]|[【\[（(]\s*(注|说明|备注)[:：]/.test(c.text)) continue;
+    if (!c.text || !/(^|\n)\s*(#+\s*)?第[一二三四五六七八九十百零〇\d]+[回章][\s　]|[【\[（(]\s*(注|说明|备注)[:：]/.test(c.text)) continue;
     const r = E.splitStory(`${c.title || ""}\n${c.text}`);
     c.title = r.title || c.title; c.text = r.text;
   }

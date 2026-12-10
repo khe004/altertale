@@ -1819,7 +1819,7 @@ ${(s.counsel || []).map(c => `${c.who}（${c.how}）：${c.says}`).join("\n") ||
 
   // 回目与结尾"正是"诗句：上下句字数要相同（回目同为七字或八字）。模型常写错，由代码量过，不合就用快速档单独改
   const hanLen = s => String(s || "").replace(/[\s，。、；：！？“”"'‘’,.!?;:·…—]/g, "").length;
-  const titleHalves = title => String(title || "").replace(/^第[^回章]*[回章]/, "").trim().split(/[\s　]+/).filter(Boolean);
+  const titleHalves = title => String(title || "").replace(/^第[一二三四五六七八九十百零〇\d]+[回章]/, "").trim().split(/[\s　]+/).filter(Boolean);
   const coupletLine = text => String(text || "").split(/\n+/).map(x => x.trim()).filter(x => /^正是/.test(x)).pop() || "";
   const coupletHalves = line => line.replace(/^正是[：:]?/, "").replace(/[。.]$/, "").split(/[，,；;]/).map(x => x.trim()).filter(Boolean);
   E.storyFormatProblems = function (title, text) {

@@ -10,7 +10,7 @@
   const PART = 150000;   // 每段正文约 15 万字节以内
 
   const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-  const strip = t => String(t || "").replace(/^第[^回]*回\s*/, "").trim();
+  const strip = t => String(t || "").replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, "").trim();
 
   // 一局 → 文章：各时代成卷，每回一章，章末附当时的命令，卷末是结局；时代之间的几年单列
   function build(g) {
