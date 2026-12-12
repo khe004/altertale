@@ -39,6 +39,9 @@ export async function loadLifeData(repoRoot, name) {
       books: sandbox.AT.lives?.books || [],
     };
   }
+  if (clean === "west/geo") {
+    return { kind: "westGeo", id: "west/geo", data: sandbox.AT.lifeGeoWest || null };
+  }
   const books = sandbox.AT.lifeBooks || {};
   const keys = Object.keys(books);
   const bookId = books[clean] ? clean : keys[0];

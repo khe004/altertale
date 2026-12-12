@@ -86,6 +86,12 @@ test("lifeDataLoader loads anshi, pilot, geo safely and blocks traversal", async
   assert.equal(westBook.id, "west/sanshi");
   assert.ok(Array.isArray(westBook.data.events) && westBook.data.events.length > 0);
 
+  const westGeo = await loadLifeData(REPO_ROOT, "west/geo");
+  assert.equal(westGeo.kind, "westGeo");
+  assert.equal(westGeo.id, "west/geo");
+  assert.ok(Array.isArray(westGeo.data?.arcs) && westGeo.data.arcs.length > 0);
+  assert.ok(Array.isArray(westGeo.data?.rings) && westGeo.data.rings.length > 0);
+
   const env = createEngineContext(REPO_ROOT);
   const galileo = await ensureLifeLoaded(env, { name: "伽利略", books: ["west/sanshi"] });
   assert.equal(galileo?.name, "伽利略");

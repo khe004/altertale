@@ -1897,6 +1897,7 @@ function bindLifeCard() {
 function applyHostLifePayload(res) {
   if (!res) return;
   if (res.kind === "geo") AT.lifeGeo = res.data;
+  else if (res.kind === "westGeo") AT.lifeGeoWest = res.data;
   else if (res.kind === "pilot") (AT.lives = AT.lives || {}).pilot = res.data;
   else if (res.kind === "westIndex") {
     const L = (AT.lives = AT.lives || {});
@@ -1921,7 +1922,7 @@ const lifeScript = name => {
 let lifeGeoWait = null;
 function lifeGeoLoad(ids) {
   if (lifeGeoWait) return;
-  lifeGeoWait = Promise.all(ids.map(id => id === "geo" ? lifeScript("geo") : lifeLoad(id))).then(() => { lifeGeoWait = null; if (game) render(); }, () => { lifeGeoWait = null; });
+  lifeGeoWait = Promise.all(ids.map(id => id === "geo" || id === "west/geo" ? lifeScript(id) : lifeLoad(id))).then(() => { lifeGeoWait = null; if (game) render(); }, () => { lifeGeoWait = null; });
 }
 const lifeLoad = id => {
   if (AT.lifeBooks[id]) return Promise.resolve();
