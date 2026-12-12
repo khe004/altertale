@@ -1770,21 +1770,25 @@ function renderMap(places, ev = era(), path = [], date = "") {
   const peaks = ev.mountains.map(([name, pts, [lx, ly, anchor]]) => pts.map(([x, y]) =>
     `<path d="M${x - 7},${y} L${x},${y - 9} L${x + 7},${y} Z" fill="var(--mount-fill)" stroke="var(--mount)" stroke-width="1" stroke-linejoin="round"/>`).join("") +
     `<text x="${lx}" y="${ly}" font-size="8" fill="var(--muted)" text-anchor="${anchor}">${name}</text>`).join("");
-  const nodes = Object.entries(ev.places).map(([name, [x, y]]) => {
+  // 西方人物：画时重排、挤开标签（AT.life.layout）；其余照存下的坐标
+  const POS = ev.life && AT.life ? AT.life.layout(ev) : ev.places;
+  const nodes = Object.entries(POS).map(([name, [x, y]]) => {
     const h = places[name] || Object.values(ev.starts)[0].state.places[name] || "争";
     const color = `var(${fac[h] || "--war"})`;
     const right = x > 360;
+    // 西方人物：地名位置由 AT.life.layout 排好（不压字、不压点）
+    const [lx, ly, an] = (POS.lab && POS.lab[name]) || [right ? x - 9 : x + 9, y + 4, right ? "end" : "start"];
     return `<g><circle cx="${x}" cy="${y}" r="${name === ev.capital ? 7 : 5}" fill="${color}" stroke="var(--paper)" stroke-width="1.5"/>
-      <text x="${right ? x - 9 : x + 9}" y="${y + 4}" font-size="11" fill="var(--ink)" text-anchor="${right ? "end" : "start"}">${name}</text></g>`;
+      ${Math.abs(ly - y - 4) > 6 || an === "middle" ? `<line x1="${x}" y1="${y}" x2="${an === "middle" ? lx : lx + (an === "end" ? 2 : -2)}" y2="${ly - 4}" stroke="var(--muted)" stroke-width="0.6"/>` : ""}<text x="${lx}" y="${ly}" font-size="11" fill="var(--ink)" text-anchor="${an}">${name}${POS.far && POS.far.includes(name) ? "（图外）" : ""}</text></g>`;
   }).join("");
   return `<svg viewBox="0 0 400 236" role="img" aria-label="${esc(ev.mapTitle)}图">
     ${base}
     ${ev.rivers.map(r => `<path d="${r.d}" fill="none" stroke="var(--river)" stroke-width="${r.width}" stroke-linecap="round"/><text x="${r.label[1]}" y="${r.label[2]}" font-size="9" fill="var(--muted)">${r.label[0]}</text>`).join("")}
     ${(ev.roads || []).map(r => `<path d="${r.d}" fill="none" stroke="var(--road)" stroke-width="1.4" stroke-dasharray="4 3" stroke-linecap="round"/><text x="${r.label[1]}" y="${r.label[2]}" font-size="8.5" fill="var(--road)">${r.label[0]}</text>`).join("")}
     ${peaks}
-    ${path.length > 1 ? `<polyline points="${path.map(w => (ev.places[w] || []).join(",")).join(" ")}" fill="none" stroke="var(--seal)" stroke-width="2" stroke-dasharray="1 0" stroke-linejoin="round" opacity="0.85"/>` : ""}
+    ${path.length > 1 ? `<polyline points="${path.map(w => (POS[w] || []).join(",")).join(" ")}" fill="none" stroke="var(--seal)" stroke-width="2" stroke-dasharray="1 0" stroke-linejoin="round" opacity="0.85"/>` : ""}
     ${nodes}
-    ${path.length ? path.map((w, i) => ev.places[w] ? `<text x="${ev.places[w][0]}" y="${ev.places[w][1] - 8}" font-size="8" fill="var(--seal)" text-anchor="middle">${i + 1}</text>` : "").join("") : ""}
+    ${path.length ? path.map((w, i) => POS[w] ? `<text x="${POS[w][0]}" y="${POS[w][1] - 8}" font-size="8" fill="var(--seal)" text-anchor="middle">${i + 1}</text>` : "").join("") : ""}
   </svg>`;
 }
 
@@ -2176,7 +2180,7 @@ function renderAtlas() {
       <p class="at-note">本局只列当时已经知道的事${a.done ? "；本时代已终局，暗中的事也一并列出" : ""}。</p>`;
   } else if (atlasTab === "map") {
     body = `<div class="at-map"><div class="map">${renderMap(t.state.places || {}, ev, a.path, t.state.date)}
-        <div class="legend">${Object.entries(ev.factions || { "刘": "--shu", "孙": "--wu", "曹": "--wei", "争": "--war" }).map(([k, v]) => `<span><i style="background:var(${v})"></i>${esc((ev.factionNames || {})[k] || k)}</span>`).join("")}<span><i style="background:var(--seal);border-radius:0;height:2px"></i>${esc(ev.player)}走过的路</span></div></div>
+        <div class="legend">${Object.entries(ev.factions || { "刘": "--shu", "孙": "--wu", "曹": "--wei", "争": "--war" }).map(([k, v]) => `<span><i style="background:var(${v})"></i>${esc((ev.factionNames || {})[k] || (ev.life && { "民": "无主", "争": "交战或未定" }[k]) || k)}</span>`).join("")}<span><i style="background:var(--seal);border-radius:0;height:2px"></i>${esc(ev.player)}走过的路</span></div></div>
       <div class="at-side"><h3>${esc(ev.mapTitle || ev.name)}</h3>
         <p class="k">${esc(t.state.date || "")}</p>
         ${a.path.length ? `<p>${esc(ev.player)}的行踪：${a.path.map((w, i) => `${i + 1}.${esc(w)}`).join(" → ")}</p>` : ""}
