@@ -51,6 +51,7 @@ ${src}
    - m：月份。${west ? '写公历月。' : '写史书所用的农历月；来源只给公历日期而没有把握换算成农历的，写 0。'}不详写 0。
    - place：${west ? '当时所在之地，用通行中译名。' : '当时的地名（如"代州""益都""晋阳"），不用今名。'}不详写"不详"。
    - what：四十字以内，写他做了什么或遭遇什么，带上当时的官职或身份。
+   只收他在世时的经历与死亡；身后的追赠、迁葬、平反不进 years（可写进 doubt 或略去）。
 4. line：一句话定位此人一生，四十字以内。kin：父母、妻、子、师友，四十字以内，不详写"不详"。doubt：各书说法不一、只见于一处、来源与舆图冲突之处，六十字以内，没有写"无"。
 5. depth：能排出十条以上有确切年份的经历写"多"，五到九条写"中"，不足五条写"少"。
 6. 全部用简体中文，不得出现任何外文字母。${west ? '人名、地名用通行中译名，与舆图简介和亲历之事里的译名一致（如"恺撒""乌提卡"）。' : '人名、地名与舆图简介的写法一致。'}`;
@@ -70,9 +71,11 @@ function accept(p, F, msg, by = MODEL) {
   if (msg.stop_reason === 'max_tokens') return { err: '输出被截断' };
   const t = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
   let j; try { j = JSON.parse(t); } catch { return { err: 'JSON 解析失败' }; }
+  // 半角标点改全角（模型常混用）
+  const zh = t => String(t || '').replace(/,/g, '，').replace(/;/g, '；').replace(/:/g, '：').replace(/\(/g, '（').replace(/\)/g, '）').replace(/!/g, '！').replace(/\?/g, '？').trim();
   const b = {
-    id: p.id, match: j.match, line: j.line, years: j.years.map(r => [r.y, r.m, r.place, r.what]),
-    kin: j.kin, doubt: j.doubt, depth: j.depth,
+    id: p.id, match: j.match, line: zh(j.line), years: j.years.map(r => [r.y, r.m, zh(r.place), zh(r.what)]),
+    kin: zh(j.kin), doubt: zh(j.doubt), depth: j.depth,
     src: j.match === '相符' && F ? F.src.map(s => ({ title: `${s.lang === 'zh' ? '中文' : '英文'}维基·${s.title}`, url: s.url })) : [],
     model: by, at: new Date().toISOString().slice(0, 10)
   };
@@ -116,7 +119,7 @@ function runExec(command, input, ms = 600000) {
 if (cmd === 'submit') {
   const pick = args.includes('--all') ? R
     : args.includes('--pilot') ? R.filter(p => PILOT.includes(p.key))
-    : args.includes('--redo-bad') ? R.filter(p => { const b = store[p.civ][p.key]; return !b || b.bad; })
+    : args.includes('--redo-bad') ? R.filter(p => { const b = store[p.civ][p.key]; return b && b.bad; })
     : opt('--ids') ? R.filter(p => opt('--ids').split(',').includes(p.id))
     : opt('--names') ? R.filter(p => opt('--names').split(',').includes(p.name)) : null;
   if (!pick || !pick.length) { console.log('要指定 --pilot、--ids、--names、--redo-bad 或 --all'); process.exit(1); }

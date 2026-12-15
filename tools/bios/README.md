@@ -26,6 +26,7 @@ node tools/bios/roster.mjs
 
 # 2. 认人、抓维基正文 → tools/bios/work/fetch/<编号>.json（每秒数次请求，全量约一小时）
 node tools/bios/fetch.mjs --pilot          # 试点二十人；全量用 --all，断了重跑会跳过已抓的
+# 维基限流：每次请求隔 0.7 秒（BIOS_GAP_MS），429 按 retry-after 等；BIOS_UA 可写上自己的联系方式，限得松些
 
 # 3. 浓缩成生平（Sonnet 5.5）
 node tools/bios/condense.mjs submit --pilot --direct   # 试点直调，几分钟
@@ -34,7 +35,8 @@ node tools/bios/condense.mjs collect <批次编号>         # 取回、校验、
 node tools/bios/condense.mjs submit --redo-bad --direct # 校验没过的重跑一次
 
 # 3'. 不用 API：在本机用命令行模型浓缩（提示从标准输入进，JSON 从标准输出取），每人做完就存，断了重跑接着做
-node tools/bios/condense.mjs submit --pilot --exec 'agy -p' --jobs 3
+node tools/bios/condense.mjs submit --pilot --exec '~/claude/altertale-bios/agy-stdin.sh claude-sonnet-5-5-medium' --jobs 3
+# agy -p 只从参数读提示：agy-stdin.sh 把标准输入读进变量再传给 agy。补跑校验没过的用 --redo-bad（只选 bad 的人）或 --ids … --force
 
 # 4. 导入分卷包
 node tools/import-huaxia.mjs && node tools/import-west.mjs

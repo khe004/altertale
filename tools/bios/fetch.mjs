@@ -17,16 +17,25 @@ const pick = args.includes('--all') ? R
   : null;
 if (!pick) { console.log('要指定 --pilot、--ids、--names 或 --all'); process.exit(1); }
 
-const UA = 'bio-batch/0.1 (non-commercial historical summaries)';
+// 维基媒体对不带联系方式的 User-Agent 限流很严：可在环境变量 BIOS_UA 里写上自己的联系方式
+const UA = process.env.BIOS_UA || 'bio-batch/0.2 (non-commercial historical summaries)';
+const GAP = +(process.env.BIOS_GAP_MS || 700); // 每次请求之间至少隔多少毫秒
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function get(url, tries = 5) {
+// 被限流（429）或服务端出错时按 retry-after 等，没有就 5、10、20… 秒，最多等十次
+let lastAt = 0;
+async function get(url, tries = 10) {
   for (let i = 0; ; i++) {
+    let wait = 5000 * 2 ** Math.min(i, 5);
     try {
-      const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': 'application/json' } });
-      if (r.ok) { await sleep(150); return await r.json(); }
+      const gap = lastAt + GAP - Date.now(); if (gap > 0) await sleep(gap);
+      lastAt = Date.now();
+      const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept': 'application/json', 'Api-User-Agent': UA } });
+      if (r.ok) return await r.json();
       if (i >= tries - 1 || ![429, 500, 502, 503, 504].includes(r.status)) throw new Error(`${r.status} ${url}`);
+      const ra = +r.headers.get('retry-after'); if (ra > 0) wait = Math.max(ra * 1000 + 1000, 5000);
+      if (r.status === 429) console.log(`  限流，等 ${Math.round(wait / 1000)} 秒`);
     } catch (e) { if (i >= tries - 1) throw e; }
-    await sleep(1000 * 2 ** i);
+    await sleep(wait);
   }
 }
 const q = o => new URLSearchParams({ format: 'json', formatversion: '2', ...o }).toString();
@@ -34,14 +43,18 @@ const WD = 'https://www.wikidata.org/w/api.php?';
 const WP = lang => `https://${lang}.wikipedia.org/w/api.php?`;
 
 // 维基数据的年份：'+0986-00-00T…' → 986，'-0084-…' → -84
-const wdYear = (ent, prop) => {
+// 维基数据的年份：'+0986-00-00T…' → 986，'-0084-…' → -84；精度粗于「年」（十年、百年）的记为约数
+const wdTime = (ent, prop) => {
   const c = ent.claims && ent.claims[prop]; if (!c) return null;
-  for (const x of c) { const t = x.mainsnak && x.mainsnak.datavalue && x.mainsnak.datavalue.value && x.mainsnak.datavalue.value.time; if (t) return parseInt(t.slice(0, t.indexOf('-', 1)), 10); }
+  for (const x of c) { const v = x.mainsnak && x.mainsnak.datavalue && x.mainsnak.datavalue.value; if (v && v.time) return { y: parseInt(v.time.slice(0, v.time.indexOf('-', 1)), 10), rough: v.precision < 9 }; }
   return null;
 };
+const wdYear = (ent, prop) => { const t = wdTime(ent, prop); return t ? t.y : null; };
+// 生卒容差：都写确切年份时三年；舆图写「约」或维基数据只到十年、百年时放宽到八年
+const tol = (life, part, t) => (/约|\?$/.test(String(life).split(/[–—]/)[part] || '') || (t && t.rough)) ? 8 : 3;
 const isHuman = ent => (ent.claims && ent.claims.P31 || []).some(x => x.mainsnak && x.mainsnak.datavalue && ['Q5', 'Q15632617', 'Q20643955'].includes(x.mainsnak.datavalue.value.id));
 
-async function candidates(p) {
+async function candidates(p, rank) {
   const ids = new Set();
   const names = p.civ === 'west' ? [[p.zi, 'en'], [p.name, 'zh']] : [[p.name, 'zh'], ...p.alias.map(a => [a, 'zh'])];
   for (const [n, lang] of names) {
@@ -55,36 +68,42 @@ async function candidates(p) {
   const titles = (s.query && s.query.search || []).map(x => x.title);
   if (titles.length) {
     const pp = await get(WP(lang) + q({ action: 'query', prop: 'pageprops', ppprop: 'wikibase_item', titles: titles.join('|'), redirects: '1' }));
-    for (const pg of pp.query && pp.query.pages || []) if (pg.pageprops && pg.pageprops.wikibase_item) ids.add(pg.pageprops.wikibase_item);
+    const qid = {}; for (const pg of pp.query && pp.query.pages || []) if (pg.pageprops && pg.pageprops.wikibase_item) qid[pg.title] = pg.pageprops.wikibase_item;
+    // 搜索排名：重定向后的标题对回原标题
+    const back = {}; for (const r of pp.query && pp.query.redirects || []) back[r.to] = r.from;
+    titles.forEach((t, i) => { const q = qid[t] || Object.entries(qid).find(([k]) => back[k] === t)?.[1]; if (q) { ids.add(q); if (!rank.has(q)) rank.set(q, i); } });
   }
   if (!ids.size) return [];
   const out = [];
   const list = [...ids];
   for (let i = 0; i < list.length; i += 40) {
-    const r = await get(WD + q({ action: 'wbgetentities', ids: list.slice(i, i + 40).join('|'), props: 'claims|sitelinks|descriptions|labels', languages: 'zh|zh-cn|en', sitefilter: 'zhwiki|enwiki' }));
+    const r = await get(WD + q({ action: 'wbgetentities', ids: list.slice(i, i + 40).join('|'), props: 'claims|sitelinks|descriptions|labels', languages: 'zh|zh-cn|zh-hans|zh-hant|zh-tw|en', sitefilter: 'zhwiki|enwiki' }));
     out.push(...Object.values(r.entities || {}));
   }
   return out;
 }
 
 // 打分：生卒相符各 +3，只知在世期间相符 +1，标签与名字相同 +1，说明里有朝代 +1；明显矛盾的剔除
-function score(p, ent) {
+function score(p, ent, rank) {
   const [hb, hd] = lifeYears(p.life), ev0 = p.events[0][0], ev1 = p.events[p.events.length - 1][0];
   const by = wdYear(ent, 'P569'), dy = wdYear(ent, 'P570');
   const why = [];
   if (!isHuman(ent)) return { s: -1, why: ['不是人物'] };
   const site = p.civ === 'west' ? (ent.sitelinks.enwiki || ent.sitelinks.zhwiki) : ent.sitelinks.zhwiki;
   if (!site) return { s: -1, why: ['没有对应语种的维基条目'] };
-  if (hb != null && by != null && Math.abs(hb - by) > 3) return { s: -1, why: [`生年 ${by} 对不上 ${hb}`] };
-  if (hd != null && dy != null && Math.abs(hd - dy) > 3) return { s: -1, why: [`卒年 ${dy} 对不上 ${hd}`] };
+  if (hb != null && by != null && Math.abs(hb - by) > tol(p.life, 0, wdTime(ent, 'P569'))) return { s: -1, why: [`生年 ${by} 对不上 ${hb}`] };
+  if (hd != null && dy != null && Math.abs(hd - dy) > tol(p.life, 1, wdTime(ent, 'P570'))) return { s: -1, why: [`卒年 ${dy} 对不上 ${hd}`] };
   if (by != null && by > ev0) return { s: -1, why: [`生于 ${by}，晚于他的第一件事 ${ev0}`] };
   if (dy != null && dy < ev1 - 1) return { s: -1, why: [`卒于 ${dy}，早于他的最后一件事 ${ev1}`] };
   let s = 0;
   if (hb != null && by != null) { s += 3; why.push('生年相符'); }
   if (hd != null && dy != null) { s += 3; why.push('卒年相符'); }
   if (!why.length && (by != null || dy != null)) { s += 1; why.push('在世期间相符'); }
-  const label = ent.labels && (ent.labels.zh || ent.labels['zh-cn']), en = ent.labels && ent.labels.en;
-  if ((label && label.value === p.name) || (p.zi && en && en.value === p.zi)) { s += 1; why.push('名字相同'); }
+  // 名字：维基数据各中文标签、条目标题（去掉括注）都算；繁体条目名靠搜索排名补
+  const names = [...Object.entries(ent.labels || {}).filter(([k]) => k.startsWith('zh') || k === 'en').map(([, v]) => v.value),
+    ...Object.values(ent.sitelinks || {}).map(l => l.title.replace(/\s*[(（].*[)）]\s*$/, ''))];
+  if (names.includes(p.name) || (p.zi && names.includes(p.zi))) { s += 1; why.push('名字相同'); }
+  if (rank && rank.get(ent.id) === 0) { s += 1; why.push('搜索第一'); }
   const desc = Object.values(ent.descriptions || {}).map(d => d.value).join(' ');
   if (p.era.some(e => desc.includes(e))) { s += 1; why.push('说明里有朝代'); }
   return { s, why, by, dy };
@@ -110,8 +129,8 @@ for (const p of pick) {
   const f = join(WORK, 'fetch', p.id + '.json');
   if (!force && existsSync(f)) { const c = readJSON(f); c.src.length ? ok++ : none++; continue; }
   try {
-    const ents = await candidates(p);
-    const scored = ents.map(e => ({ e, ...score(p, e) })).filter(x => x.s >= 0).sort((a, b) => b.s - a.s);
+    const rank = new Map(), ents = await candidates(p, rank);
+    const scored = ents.map(e => ({ e, ...score(p, e, rank) })).filter(x => x.s >= 0).sort((a, b) => b.s - a.s);
     const top = scored[0], second = scored[1];
     const tried = scored.slice(0, 6).map(x => ({ qid: x.e.id, s: x.s, why: x.why, title: (x.e.sitelinks.zhwiki || x.e.sitelinks.enwiki || {}).title }));
     let pickd = null, reason;
