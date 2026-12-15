@@ -414,6 +414,36 @@
    "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh claude-sonnet-5-5-medium\" 3 人（本机命令行，不计 API 费用）",
    "calls": 3,
    "usd": 0
+  },
+  {
+   "date": "2026-12-15 20:58",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 4 人（本机命令行，不计 API 费用）",
+   "calls": 4,
+   "usd": 0
+  },
+  {
+   "date": "2026-12-15 21:09",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 51 人（本机命令行，不计 API 费用）",
+   "calls": 51,
+   "usd": 0
+  },
+  {
+   "date": "2026-12-15 21:21",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 79 人（本机命令行，不计 API 费用）",
+   "calls": 79,
+   "usd": 0
+  },
+  {
+   "date": "2026-12-15 21:45",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 159 人（本机命令行，不计 API 费用）",
+   "calls": 159,
+   "usd": 0
+  },
+  {
+   "date": "2026-12-15 22:40",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 352 人（本机命令行，不计 API 费用）",
+   "calls": 352,
+   "usd": 0
   }
  ]
 }
