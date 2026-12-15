@@ -36,11 +36,13 @@ function unescapeMd(s) {
   return String(s || "").replace(/\\([\\`*_[\]<>#])/g, "$1");
 }
 
-export function articleToMarkdown(article, meta = {}, author = GEMINI_AUTHOR) {
+export function articleToMarkdown(article, meta = {}, author = GEMINI_AUTHOR, imageLinks = {}) {
   const title = article?.title || meta?.title || "无名";
   const sub = article?.sub ?? meta?.sub ?? "";
   const chars = article?.chars ?? meta?.chars ?? 0;
   const updatedAt = meta?.updatedAt || article?.updatedAt || Date.now();
+  const coverId = article?.coverImageId || meta?.coverImageId || "";
+  const coverRel = coverId && imageLinks && imageLinks[coverId] ? imageLinks[coverId] : "";
   const lines = [
     `${GEMINI_MARK} id=${article.id} -->`,
     `# ${mdEscape(title)}`,
@@ -50,6 +52,10 @@ export function articleToMarkdown(article, meta = {}, author = GEMINI_AUTHOR) {
     `> ${mdEscape(sub)} · ${wan(chars)} · ${beijingDate(updatedAt)}`,
     "",
   ];
+  if (coverRel) {
+    const cap = article?.coverCaption || meta?.coverCaption || title;
+    lines.push(`![${mdEscape(cap)}](${encodeURI(coverRel)})`, "");
+  }
   for (const b of article.blocks || []) {
     if (b.k === "vol") {
       lines.push(`## ${mdEscape(b.name)}`, "");
@@ -62,7 +68,11 @@ export function articleToMarkdown(article, meta = {}, author = GEMINI_AUTHOR) {
         .map((s) => s.trim())
         .filter(Boolean)
         .flatMap((s) => [mdEscape(s), ""]);
-      lines.push(`### 第${cn(b.n)}回　${mdEscape(b.title)}`, "", ...paras);
+      lines.push(`### 第${cn(b.n)}回　${mdEscape(b.title)}`, "");
+      if (b.imageId && imageLinks && imageLinks[b.imageId]) {
+        lines.push(`![${mdEscape(b.imageCaption || b.title)}](${encodeURI(imageLinks[b.imageId])})`, "");
+      }
+      lines.push(...paras);
     } else if (b.k === "order") {
       lines.push(`> 〔${mdEscape(b.who)}〕${mdEscape(b.text).replace(/\n+/g, " ")}`, "");
     } else if (b.k === "end") {
@@ -208,8 +218,10 @@ async function chooseTargetFilename(booksDir, article) {
 }
 
 export class AlterTaleShelfBackup {
-  constructor({ dataDir, repoUrl = DEFAULT_SHELF_REPO, enabled = true, author = GEMINI_AUTHOR } = {}) {
+  constructor({ dataDir, store = null, readImage = null, repoUrl = DEFAULT_SHELF_REPO, enabled = true, author = GEMINI_AUTHOR } = {}) {
     this.repoDir = path.join(path.resolve(dataDir), "altertale-shelf-repo");
+    this.store = store;
+    this.readImage = readImage || (store && typeof store.getImage === "function" ? (id) => store.getImage(id) : null);
     this.repoUrl = repoUrl;
     this.enabled = enabled;
     this.author = author;
@@ -259,6 +271,36 @@ export class AlterTaleShelfBackup {
     return { changed: true };
   }
 
+  async prepareBookImages(booksDir, targetFile, article, meta) {
+    if (typeof this.readImage !== "function") return {};
+    const imgDir = path.join(booksDir, "img");
+    const bookBase = safeFilename(targetFile.replace(/\.md$/i, ""));
+    const links = {};
+    const writeOne = async (imageId, suffix) => {
+      if (!imageId || links[imageId]) return;
+      try {
+        const rec = await this.readImage(imageId);
+        if (!rec || !rec.buffer) return;
+        await fs.mkdir(imgDir, { recursive: true });
+        const ext = rec.ext || "webp";
+        const filename = `${bookBase}-${suffix}.${ext}`;
+        await fs.writeFile(path.join(imgDir, filename), rec.buffer);
+        links[imageId] = `img/${filename}`;
+      } catch {}
+    };
+
+    const coverId = article?.coverImageId || meta?.coverImageId;
+    if (coverId) await writeOne(coverId, "cover");
+    let chSeq = 0;
+    for (const b of article?.blocks || []) {
+      if (b.k === "ch") {
+        chSeq += 1;
+        if (b.imageId) await writeOne(b.imageId, `ch${chSeq}`);
+      }
+    }
+    return links;
+  }
+
   async writeBookFiles(items) {
     const booksDir = path.join(this.repoDir, "书");
     await fs.mkdir(booksDir, { recursive: true });
@@ -270,7 +312,8 @@ export class AlterTaleShelfBackup {
       if (oldFile && oldFile !== targetFile) {
         await fs.rm(path.join(booksDir, oldFile), { force: true });
       }
-      const mdText = articleToMarkdown(article, meta, this.author);
+      const imageLinks = await this.prepareBookImages(booksDir, targetFile, article, meta);
+      const mdText = articleToMarkdown(article, meta, this.author, imageLinks);
       await fs.writeFile(path.join(booksDir, targetFile), mdText, "utf8");
       metaByFile.set(targetFile, { ...meta, title: article.title });
     }

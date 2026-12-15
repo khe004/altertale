@@ -86,6 +86,17 @@ main { min-width: 0; max-width: 46rem; margin: 0 auto; }
 /* chapters */
 .chapter { margin-bottom: 2.5rem; }
 .chapter-head { display: flex; gap: 0.9rem; align-items: flex-start; margin-bottom: 1rem; }
+.chapter-head h2 { flex: 1; min-width: 0; }
+.ch-illus-btn { margin-left: auto; flex: none; font-size: 0.78rem; padding: 0.2rem 0.55rem; }
+.illus { margin: 0 0 1.25rem; }
+.illus-cover { margin: 0 0 1.6rem; }
+.illus-bar { margin: 0 0 1.2rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.illus img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); }
+.illus figcaption { display: flex; gap: 0.6rem; align-items: baseline; justify-content: space-between; margin-top: 0.4rem; font-family: var(--font-ui); font-size: 0.78rem; color: var(--muted); }
+.illus figcaption span { flex: 1; min-width: 0; }
+.illus-acts { display: flex; gap: 0.55rem; flex: none; }
+.illus-loading { border: 1px dashed var(--line); border-radius: 4px; padding: 1.4rem 1rem; text-align: center; font-family: var(--font-ui); font-size: 0.85rem; color: var(--muted); background: var(--panel); }
+.illus-err { font-family: var(--font-ui); font-size: 0.8rem; color: var(--seal); margin: 0 0 0.9rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 .seal { flex: none; width: 2.6rem; height: 2.6rem; border: 2px solid var(--seal); color: var(--seal); border-radius: 3px; display: grid; place-items: center; font-family: var(--font-display); font-size: 1.15rem; line-height: 1; transform: rotate(-4deg); }
 .chapter h2 { font-family: var(--font-display); font-weight: 400; font-size: clamp(1.35rem, 3.6vw, 1.75rem); line-height: 1.45; margin: 0; color: var(--ink); text-wrap: balance; }
 .chapter .body p { margin: 0 0 1em; text-indent: 2em; }
@@ -1408,6 +1419,125 @@ function errorCopy(e) {
   return "驿路不通（连接出错）。可以重试。";
 }
 
+/* ───────── 配图（插件宿主按需绘墨，不阻塞推演） ───────── */
+
+const hasImageHost = () => !!(window.AT_HOST && window.AT_HOST.images);
+const imageBusy = new Set(), imageCache = new Map(), imageLoading = new Set(), imageErr = new Map();
+
+function renderFigure(imgId, caption, { key, canEdit = false, isCover = false } = {}) {
+  const err = imageErr.get(key);
+  if (imageBusy.has(key)) {
+    return `<figure class="illus${isCover ? " illus-cover" : ""}"><div class="illus-loading"><span>正在绘墨构图<span class="dots"></span></span></div></figure>`;
+  }
+  if (!imgId) {
+    return err ? `<div class="illus-err"><span>配图未成：${esc(err)}</span>${canEdit ? `<button class="ui-btn" type="button" data-illus-gen="${esc(key)}">重画</button>` : ""}</div>` : "";
+  }
+  const cached = imageCache.get(imgId);
+  const cap = caption || (cached && cached.caption) || "";
+  const srcAttr = cached && cached.dataUrl ? ` src="${cached.dataUrl}"` : "";
+  return `<figure class="illus${isCover ? " illus-cover" : ""}">
+    <img data-img-id="${esc(imgId)}"${srcAttr} alt="${esc(cap || "故事插图")}" loading="lazy">
+    <figcaption><span>${esc(cap || (cached ? "" : "正在取图……"))}</span>${canEdit ? `<span class="illus-acts"><button class="redo-link" type="button" data-illus-gen="${esc(key)}">重画</button><button class="redo-link" type="button" data-illus-del="${esc(key)}">删图</button></span>` : ""}</figcaption>
+  </figure>${err ? `<div class="illus-err"><span>重画未成：${esc(err)}</span></div>` : ""}`;
+}
+
+function hydrateVisibleImages(root) {
+  if (!hasImageHost() || !root) return;
+  root.querySelectorAll("img[data-img-id]").forEach(img => {
+    const id = img.dataset.imgId;
+    if (!id) return;
+    const cached = imageCache.get(id);
+    if (cached && cached.dataUrl) {
+      if (img.getAttribute("src") !== cached.dataUrl) img.src = cached.dataUrl;
+      return;
+    }
+    if (imageLoading.has(id)) return;
+    imageLoading.add(id);
+    window.AT_HOST.images.get(id).then(res => {
+      imageLoading.delete(id);
+      if (!res || !res.dataUrl) return;
+      imageCache.set(id, res);
+      document.querySelectorAll(`img[data-img-id="${id}"]`).forEach(el => {
+        el.src = res.dataUrl;
+        const figCap = el.parentElement && el.parentElement.querySelector("figcaption > span:first-child");
+        if (figCap && !figCap.textContent && res.caption) figCap.textContent = res.caption;
+      });
+    }).catch(() => { imageLoading.delete(id); });
+  });
+}
+
+async function generateIllustration(key) {
+  if (!hasImageHost() || !game || imageBusy.has(key)) return;
+  const ev = era(), cur = current(), st = cur.state || {};
+  const isCover = key === "cover";
+  const idx = isCover ? 0 : Number(key.replace(/^ch-/, ""));
+  const ch = game.chapters[idx];
+  if (!isCover && (!ch || !ch.text)) return;
+
+  imageBusy.add(key);
+  imageErr.delete(key);
+  render();
+  try {
+    const targetCh = isCover ? (game.chapters.find(x => x.text) || ch || cur) : ch;
+    const tst = (targetCh && targetCh.state) || st;
+    const res = await window.AT_HOST.images.generate({
+      kind: isCover ? "cover" : "chapter",
+      eraName: ev.name || "",
+      player: ev.player || "",
+      civ: (ev.life && ev.life.civ) || "",
+      date: tst.date || st.date || "",
+      title: isCover ? (ev.name || "") : (ch.title || ""),
+      setting: (ev.setting || "") + (E.startOf(game)?.setup ? `\n${E.startOf(game).setup}` : ""),
+      text: (targetCh && targetCh.text) || (E.startOf(game)?.setup) || "",
+      selfTitle: (tst.self && tst.self.title) || "",
+      referenceImageId: !isCover && game.coverImageId ? game.coverImageId : "",
+    });
+    if (res && res.id) {
+      if (res.dataUrl) imageCache.set(res.id, res);
+      if (isCover) {
+        const oldId = game.coverImageId;
+        game.coverImageId = res.id;
+        game.coverCaption = res.caption || "";
+        if (oldId && oldId !== res.id) window.AT_HOST.images.delete(oldId).catch(() => {});
+      } else if (game.chapters[idx]) {
+        const oldId = game.chapters[idx].imageId;
+        game.chapters[idx].imageId = res.id;
+        game.chapters[idx].imageCaption = res.caption || "";
+        if (oldId && oldId !== res.id) window.AT_HOST.images.delete(oldId).catch(() => {});
+      }
+      save();
+      shelfSync();
+    }
+  } catch (e) {
+    imageErr.set(key, (e && e.message) || String(e));
+  } finally {
+    imageBusy.delete(key);
+    render();
+  }
+}
+
+async function deleteIllustration(key) {
+  if (!hasImageHost() || !game) return;
+  const isCover = key === "cover";
+  const idx = isCover ? -1 : Number(key.replace(/^ch-/, ""));
+  const oldId = isCover ? game.coverImageId : (game.chapters[idx] && game.chapters[idx].imageId);
+  if (isCover) {
+    delete game.coverImageId;
+    delete game.coverCaption;
+  } else if (game.chapters[idx]) {
+    delete game.chapters[idx].imageId;
+    delete game.chapters[idx].imageCaption;
+  }
+  imageErr.delete(key);
+  if (oldId) {
+    imageCache.delete(oldId);
+    window.AT_HOST.images.delete(oldId).catch(() => {});
+  }
+  save();
+  shelfSync();
+  render();
+}
+
 /* ───────── 渲染 ───────── */
 
 let wasBusy = false;
@@ -1436,10 +1566,22 @@ function render() {
     return;
   }
   let html = `<div class="story">${renderPast()}`;
+  if (hasImageHost()) {
+    html += game.coverImageId || imageBusy.has("cover") || imageErr.has("cover")
+      ? renderFigure(game.coverImageId, game.coverCaption, { key: "cover", canEdit: true, isCover: true })
+      : `<div class="illus-bar"><button class="ui-btn" type="button" data-illus-gen="cover">绘制本局封面</button><span class="rp-m">可生成卷首定妆照，后续单回配图将保持角色形象一致</span></div>`;
+  }
   game.chapters.forEach((c, i) => {
     const known = (c.state.events || []).filter(e => e.known !== false || done);
-    const head = `<div class="chapter-head"><div class="seal">${cn(i + 1)}</div><h2>${esc(c.title.replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, ""))}</h2></div>`;
-    const body = c.text ? `${head}<div class="body">${paras(c.text)}</div>`
+    const chKey = `ch-${i}`;
+    const chIllusBtn = hasImageHost() && c.text && !c.imageId && !imageBusy.has(chKey)
+      ? `<button class="ui-btn ch-illus-btn" type="button" data-illus-gen="${chKey}" title="为这一回画一张无文字插图">配图</button>`
+      : "";
+    const chIllusHtml = hasImageHost() && c.text
+      ? renderFigure(c.imageId, c.imageCaption, { key: chKey, canEdit: true, isCover: false })
+      : "";
+    const head = `<div class="chapter-head"><div class="seal">${cn(i + 1)}</div><h2>${esc(c.title.replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, ""))}</h2>${chIllusBtn}</div>`;
+    const body = c.text ? `${head}${chIllusHtml}<div class="body">${paras(c.text)}</div>`
       : busy === "narrate" && narrating === i
         ? `<p class="writing" id="writing"><span>军情已定，说书人正在构思<span class="dots"></span></span><button class="ui-btn" id="stopBtn" type="button">先不写了</button></p><div class="body" id="liveBody">${head}</div>`
         : `${head}<div class="notice"><span>${lastError && lastError.narrate && i === game.chapters.length - 1 ? esc(errorCopy(lastError)) + " " : ""}这一回的事已经定下，还没写成文字。下面的军情就是本回发生的事。</span><div class="row"><button class="ui-btn" type="button" data-narrate="${i}" ${busy || !llm ? "disabled" : ""}>写成这一回</button></div></div>`;
@@ -1473,6 +1615,7 @@ function render() {
   html += `</div>`;
   main.innerHTML = html;
   bindStory();
+  hydrateVisibleImages(main);
   if (busy === "narrate") renderStream();
 }
 
@@ -2260,15 +2403,18 @@ function renderReader(a) {
     if (b.k === "vol") { vols++; if (oneVol) continue; toc.push(`<li class="v">${esc(b.name)}</li>`); body.push(`<div class="rd-vol"><h2>${esc(b.name)}</h2>${b.note ? `<p>${esc(b.note)}</p>` : ""}</div>`); }
     else if (b.k === "years") body.push(`<div class="rd-years"><p class="rp-m">其间数年</p>${b.items.map(y => `<p><span class="when">${esc(y.when)}</span>${esc(y.what)}</p>`).join("")}</div>`);
     else if (b.k === "ch") { const id = `rd-${ci++}`; toc.push(`<li><a href="#${id}" data-goto="${id}"><span class="n">${cn(b.n)}</span>${esc(b.title)}</a></li>`);
-      body.push(`<section class="rd-ch" id="${id}"><h3><span class="seal">${cn(b.n)}</span>${esc(b.title)}</h3>${b.text ? paras(b.text) : `<p class="brief">（这一回没有写成文字，以下是当回之事）</p>${String(b.brief).split(/\n+/).filter(Boolean).map(x => `<p class="brief">${esc(x)}</p>`).join("")}`}</section>`); }
+      const chFig = hasImageHost() && b.imageId ? renderFigure(b.imageId, b.imageCaption || b.title, { key: `rd-ch-${ci}`, canEdit: false, isCover: false }) : "";
+      body.push(`<section class="rd-ch" id="${id}"><h3><span class="seal">${cn(b.n)}</span>${esc(b.title)}</h3>${chFig}${b.text ? paras(b.text) : `<p class="brief">（这一回没有写成文字，以下是当回之事）</p>${String(b.brief).split(/\n+/).filter(Boolean).map(x => `<p class="brief">${esc(x)}</p>`).join("")}`}</section>`); }
     else if (b.k === "order") body.push(b.text.length > 80 ? `<details class="rd-order"><summary><span>${esc(b.who)}</span>${esc(b.text.slice(0, 40))}……</summary>${esc(b.text)}</details>` : `<p class="rd-order"><span>${esc(b.who)}</span>${esc(b.text)}</p>`);
     else if (b.k === "end") body.push(`<div class="rd-end"><div class="k">${esc(b.type === "败局" ? "败局" : b.type === "胜局" ? "胜局" : "终章")}</div><h3>${esc(b.title)}</h3><p>${esc(b.summary)}</p></div>`);
   }
+  const coverFig = hasImageHost() && a.coverImageId ? renderFigure(a.coverImageId, a.coverCaption || a.title, { key: "rd-cover", canEdit: false, isCover: true }) : "";
   return `<div class="rd"><div class="rd-bar"><button class="ui-btn" type="button" data-sh="back">← 书架</button><span class="sp"></span>
       <button class="ui-btn" type="button" data-sh="txt">下载文本</button>
       <button class="ui-btn" type="button" data-sh="del">${shelfDelArm ? "再点一次确认删除" : "删除"}</button>
       <button class="ui-btn" type="button" data-sh="close">关闭</button></div>
     <h1>${esc(a.title)}</h1><p class="rd-sub">${esc(a.sub || "")} · ${wan(a.chars || 0)} · ${esc(shelfDate(a.updatedAt))}</p>
+    ${coverFig}
     ${ci > 1 ? `<details class="rd-toc"><summary>目录 · ${cn(ci)}回${vols > 1 ? ` · ${cn(vols)}卷` : ""}</summary><ol>${toc.join("")}</ol></details>` : ""}
     ${body.join("")}
     <p class="rd-fin">${a.end ? "全卷终" : "未完待续"}</p></div>`;
@@ -2281,7 +2427,7 @@ async function openShelf(on, view) {
   document.body.style.overflow = on ? "hidden" : "";
   if (!on) { box.innerHTML = ""; shelfView = null; return; }
   if (view !== undefined) { shelfView = view; shelfDelArm = false; }
-  if (shelfView && shelfView.blocks) { box.innerHTML = renderReader(shelfView); }
+  if (shelfView && shelfView.blocks) { box.innerHTML = renderReader(shelfView); hydrateVisibleImages(box); }
   else {
     box.innerHTML = renderShelfList(null);
     let items = null;
@@ -2529,6 +2675,8 @@ function bindStory() {
     decide(decision);
   });
   document.querySelectorAll("[data-narrate]").forEach(b => b.onclick = () => narrate(+b.dataset.narrate));
+  document.querySelectorAll("[data-illus-gen]").forEach(b => b.onclick = () => generateIllustration(b.dataset.illusGen));
+  document.querySelectorAll("[data-illus-del]").forEach(b => b.onclick = () => deleteIllustration(b.dataset.illusDel));
   const pk = $("#peekBtn");
   if (pk) pk.onclick = () => { peek = true; render(); };
   const wait = $("#waitBtn");

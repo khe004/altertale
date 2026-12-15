@@ -12,6 +12,7 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { AgyJobManager, listAgyModels } from "./agyRunner.mjs";
+import { generateAlterTaleImage } from "./imageRunner.mjs";
 import { loadLifeData } from "./lifeDataLoader.mjs";
 import { AlterTaleShelfBackup } from "./shelfBackup.mjs";
 import { AlterTaleStore } from "./store.mjs";
@@ -83,6 +84,7 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
   const inTmp = path.resolve(resolvedDataDir).startsWith(tmpRoot + path.sep);
   const shelfBackup = new AlterTaleShelfBackup({
     dataDir: resolvedDataDir,
+    store,
     repoUrl: shelfBackupRepo || undefined,
     enabled: enableShelfBackup ?? (Boolean(shelfBackupRepo) || !inTmp),
   });
@@ -511,6 +513,95 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
         game,
         activeTask: turnManager.getActiveTaskSummary(),
       });
+    },
+  );
+
+  registerAppTool(
+    server,
+    "altertale_image_generate",
+    {
+      title: "AlterTale Image Generate",
+      description: "Generate a cover or chapter illustration for the active AlterTale story using Nano Banana.",
+      inputSchema: {
+        kind: z.enum(["cover", "chapter"]).nullish(),
+        eraName: z.string().nullish(),
+        player: z.string().nullish(),
+        civ: z.string().nullish(),
+        date: z.string().nullish(),
+        title: z.string().nullish(),
+        setting: z.string().nullish(),
+        text: z.string().nullish(),
+        selfTitle: z.string().nullish(),
+        referenceImageId: z.string().nullish(),
+        model: z.string().nullish(),
+      },
+      _meta: APP_ONLY,
+    },
+    async (args) => {
+      try {
+        const res = await generateAlterTaleImage({
+          store,
+          kind: args.kind || "chapter",
+          eraName: args.eraName || "",
+          player: args.player || "",
+          civ: args.civ || "",
+          date: args.date || "",
+          title: args.title || "",
+          setting: args.setting || "",
+          text: args.text || "",
+          selfTitle: args.selfTitle || "",
+          referenceImageId: args.referenceImageId || "",
+          model: args.model || "",
+        });
+        return jsonResult(res);
+      } catch (err) {
+        return errorResult(err?.message || String(err));
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "altertale_image_get",
+    {
+      title: "AlterTale Image Get",
+      description: "Load a persisted story cover or chapter illustration by image ID.",
+      inputSchema: { id: z.string() },
+      _meta: APP_ONLY,
+    },
+    async ({ id }) => {
+      try {
+        const img = await store.getImage(id);
+        if (!img) return jsonResult({ id, missing: true });
+        return jsonResult({
+          id: img.id,
+          caption: img.caption || "",
+          mimeType: img.mimeType,
+          bytes: img.bytes,
+          dataUrl: img.dataUrl,
+        });
+      } catch (err) {
+        return errorResult(err?.message || String(err));
+      }
+    },
+  );
+
+  registerAppTool(
+    server,
+    "altertale_image_delete",
+    {
+      title: "AlterTale Image Delete",
+      description: "Delete a persisted story cover or chapter illustration by image ID.",
+      inputSchema: { id: z.string() },
+      _meta: APP_ONLY,
+    },
+    async ({ id }) => {
+      try {
+        await store.deleteImage(id);
+        return jsonResult({ ok: true });
+      } catch (err) {
+        return errorResult(err?.message || String(err));
+      }
     },
   );
 

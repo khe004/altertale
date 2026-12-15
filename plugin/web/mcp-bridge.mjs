@@ -1,6 +1,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 
 const kvCache = new Map();
+const imgCache = new Map();
 let kvWriteChain = Promise.resolve();
 let agyConfig = {};
 let agyModels = [];
@@ -137,6 +138,34 @@ window.AT_HOST = {
   loadLifeData: async (name) => {
     await ensureReady();
     return await callTool("altertale_load_life_data", { name });
+  },
+  images: {
+    generate: async (payload) => {
+      await ensureReady();
+      const res = await callTool("altertale_image_generate", payload || {});
+      if (res && res.id && res.dataUrl) {
+        imgCache.set(res.id, { id: res.id, caption: res.caption || "", mimeType: res.mimeType, dataUrl: res.dataUrl });
+      }
+      return res;
+    },
+    get: async (id) => {
+      if (!id) return null;
+      if (imgCache.has(id)) return imgCache.get(id);
+      await ensureReady();
+      const res = await callTool("altertale_image_get", { id });
+      if (res && !res.missing && res.dataUrl) {
+        const entry = { id: res.id || id, caption: res.caption || "", mimeType: res.mimeType, dataUrl: res.dataUrl };
+        imgCache.set(id, entry);
+        return entry;
+      }
+      return null;
+    },
+    delete: async (id) => {
+      if (!id) return { ok: true };
+      imgCache.delete(id);
+      await ensureReady();
+      return await callTool("altertale_image_delete", { id });
+    },
   },
   turn: {
     start: async (payload) => {

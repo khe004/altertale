@@ -170,6 +170,7 @@ export async function syncShelfOnServer(env, store, game, shelfBackup = null) {
     chapters: article.chapters,
     chars: article.chars,
     end: article.end,
+    ...(article.coverImageId ? { coverImageId: article.coverImageId, coverCaption: article.coverCaption || "" } : {}),
     sig,
     createdAt: existing?.createdAt || Date.now(),
     updatedAt: Date.now(),

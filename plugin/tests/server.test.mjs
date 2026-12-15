@@ -15,6 +15,7 @@ import {
 } from "../server/agyRunner.mjs";
 import { createAlterTaleServer } from "../server/index.mjs";
 import { createEngineContext, ensureLifeLoaded } from "../server/engineContext.mjs";
+import { buildStyledImagePrompt, generateAlterTaleImage, parseAgyImageResult } from "../server/imageRunner.mjs";
 import { loadLifeData } from "../server/lifeDataLoader.mjs";
 import { AlterTaleShelfBackup } from "../server/shelfBackup.mjs";
 import { AlterTaleStore } from "../server/store.mjs";
@@ -440,4 +441,275 @@ test("AlterTaleShelfBackup syncs Gemini neon books without clobbering claude-syn
   execFileSync("git", ["pull", "origin", "main"], { cwd: verifyDir });
   const afterDel = await fs.readdir(path.join(verifyDir, "书"));
   assert.deepEqual(afterDel, ["刘禹锡-诗豪终老洛阳.md"]);
+});
+
+test("AlterTaleStore saves, retrieves, lists, deletes images and blocks invalid IDs", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-imgstore-"));
+  const store = new AlterTaleStore(tmp);
+  await store.ensureInitialized();
+
+  const sampleBytes = Buffer.from("RIFFxxxxWEBP");
+  const saved = await store.saveImage({
+    id: "img-test-1",
+    buffer: sampleBytes,
+    mimeType: "image/webp",
+    meta: { caption: "朱雀桥边夕阳", kind: "chapter", model: "gemini-nano-banana-2.1" },
+  });
+  assert.equal(saved.id, "img-test-1");
+  assert.ok(saved.dataUrl.startsWith("data:image/webp;base64,"));
+
+  const got = await store.getImage("img-test-1");
+  assert.equal(got.caption, "朱雀桥边夕阳");
+  assert.deepEqual(got.buffer, sampleBytes);
+
+  const list = await store.listImages();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].id, "img-test-1");
+
+  await assert.rejects(() => store.getImage("../evil"), /非法图片标识/);
+  await assert.rejects(() => store.deleteImage("a/b"), /非法图片标识/);
+
+  await store.deleteImage("img-test-1");
+  assert.equal(await store.getImage("img-test-1"), null);
+  assert.equal((await store.listImages()).length, 0);
+
+  await fs.rm(tmp, { recursive: true, force: true });
+});
+
+test("imageRunner enforces style by civ, passes cover reference, and exposes MCP image tools", async () => {
+  const cnPrompt = buildStyledImagePrompt({ scene: "Tang poet by the river.", civ: "", kind: "cover", player: "刘禹锡", hasReference: false });
+  assert.ok(cnPrompt.includes("Xuan paper"));
+  assert.ok(cnPrompt.includes("ZERO red seals"));
+
+  const westPrompt = buildStyledImagePrompt({ scene: "Joan of Arc before Reims.", civ: "west", kind: "chapter", player: "贞德", hasReference: true });
+  assert.ok(westPrompt.includes("European historical oil painting"));
+  assert.ok(westPrompt.includes("REFERENCE CHARACTER CONSISTENCY"));
+  assert.ok(westPrompt.includes("ZERO text"));
+
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-imgrun-"));
+  const store = new AlterTaleStore(tmp);
+  await store.ensureInitialized();
+
+  const tinyPngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8bQAAAAASUVORK5CYII=";
+  const requests = [];
+  const mockFetch = async (_url, opts) => {
+    requests.push(JSON.parse(opts.body));
+    return {
+      ok: true,
+      async json() {
+        return {
+          outputs: [{ type: "image", mime_type: "image/png", data: tinyPngB64 }],
+        };
+      },
+    };
+  };
+
+  const cover = await generateAlterTaleImage({
+    store,
+    kind: "cover",
+    eraName: "贞德的一生",
+    player: "贞德",
+    civ: "west",
+    date: "1429年",
+    text: "少女披甲赴希农。",
+    apiKey: "test-key",
+    fetchFn: mockFetch,
+    runPromptFn: async () => ({ text: '{"caption":"希农城堡初见","scene":"Young peasant woman in armor in stone hall."}' }),
+    compressFn: async (buf, mime) => ({ buffer: buf, mimeType: mime }),
+  });
+  assert.equal(cover.caption, "希农城堡初见");
+  assert.equal(requests[0].input.length, 1);
+  assert.equal(requests[0].response_format.aspect_ratio, "16:9");
+
+  const ch1 = await generateAlterTaleImage({
+    store,
+    kind: "chapter",
+    eraName: "贞德的一生",
+    player: "贞德",
+    civ: "west",
+    date: "1429年7月",
+    title: "第五章　兰斯的圣油",
+    text: "查理七世在兰斯大教堂受膏加冕。",
+    referenceImageId: cover.id,
+    apiKey: "test-key",
+    fetchFn: mockFetch,
+    runPromptFn: async () => { throw new Error("simulate quick model fallback"); },
+    compressFn: async (buf, mime) => ({ buffer: buf, mimeType: mime }),
+  });
+  assert.equal(ch1.caption, "兰斯的圣油");
+  assert.equal(requests[1].input.length, 2);
+  assert.equal(requests[1].input[1].type, "image");
+
+  // Also test AlterTaleShelfBackup syncing images into 书/img/ and markdown links
+  const bareRepo = path.join(tmp, "remote.git");
+  const seedRepo = path.join(tmp, "seed");
+  execFileSync("git", ["init", "--bare", "-b", "main", bareRepo]);
+  execFileSync("git", ["clone", bareRepo, seedRepo]);
+  execFileSync("git", ["config", "user.name", "Seed"], { cwd: seedRepo });
+  execFileSync("git", ["config", "user.email", "seed@example.com"], { cwd: seedRepo });
+  await fs.writeFile(path.join(seedRepo, "README.md"), "# init\n");
+  execFileSync("git", ["add", "-A"], { cwd: seedRepo });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: seedRepo });
+  execFileSync("git", ["push", "origin", "main"], { cwd: seedRepo });
+
+  const backup = new AlterTaleShelfBackup({ dataDir: tmp, store, repoUrl: bareRepo, enabled: true });
+  await backup.syncBook(
+    {
+      id: "joan-1",
+      title: "贞德-圣女殉道",
+      sub: "贞德的一生 · 一回",
+      eras: ["贞德的一生"],
+      chapters: 1,
+      chars: 200,
+      coverImageId: cover.id,
+      coverCaption: cover.caption,
+      blocks: [
+        { k: "ch", n: 1, title: "兰斯的圣油", text: "正文内容。", imageId: ch1.id, imageCaption: ch1.caption },
+      ],
+    },
+    { title: "贞德-圣女殉道", eras: ["贞德的一生"], chapters: 1, chars: 200, updatedAt: Date.now() },
+  );
+
+  const verifyDir = path.join(tmp, "verify");
+  execFileSync("git", ["clone", bareRepo, verifyDir]);
+  const imgFiles = await fs.readdir(path.join(verifyDir, "书", "img"));
+  assert.ok(imgFiles.some((f) => f.includes("-cover.")));
+  assert.ok(imgFiles.some((f) => f.includes("-ch1.")));
+  const md = await fs.readFile(path.join(verifyDir, "书", "贞德-圣女殉道.md"), "utf8");
+  assert.ok(md.includes("![希农城堡初见](img/"));
+  assert.ok(md.includes("![兰斯的圣油](img/"));
+
+  // MCP tool get/delete roundtrip
+  const { server } = await createAlterTaleServer({ dataDir: tmp, repoRoot: REPO_ROOT, enableShelfBackup: false });
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "img-test", version: "0.1" });
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  const gotTool = await client.callTool({ name: "altertale_image_get", arguments: { id: ch1.id } });
+  assert.equal(gotTool.structuredContent.id, ch1.id);
+  assert.ok(gotTool.structuredContent.dataUrl.startsWith("data:image/"));
+  const delTool = await client.callTool({ name: "altertale_image_delete", arguments: { id: ch1.id } });
+  assert.equal(delTool.structuredContent.ok, true);
+  const missingTool = await client.callTool({ name: "altertale_image_get", arguments: { id: ch1.id } });
+  assert.equal(missingTool.structuredContent.missing, true);
+  await Promise.all([client.close(), server.close()]);
+
+  await fs.rm(tmp, { recursive: true, force: true });
+});
+
+test("imageRunner parses agy results, prioritizes agy channel with reference cleanup, and falls back to REST with 402 hint", async () => {
+  assert.deepEqual(
+    parseAgyImageResult('Invoked subagent.\n{"path":"/Users/a/brain/1/out.jpg"}'),
+    { path: "/Users/a/brain/1/out.jpg", error: "" },
+  );
+  assert.deepEqual(
+    parseAgyImageResult('{"error":"HTTP 503 UNAVAILABLE"}'),
+    { path: "", error: "HTTP 503 UNAVAILABLE" },
+  );
+  assert.deepEqual(
+    parseAgyImageResult("Image written to /tmp/test_scene_01.webp cleanly."),
+    { path: "/tmp/test_scene_01.webp", error: "" },
+  );
+
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-agyimg-"));
+  const store = new AlterTaleStore(tmp);
+  await store.ensureInitialized();
+
+  const tinyPngB64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8bQAAAAASUVORK5CYII=";
+  const tinyBuf = Buffer.from(tinyPngB64, "base64");
+
+  const refSaved = await store.saveImage({
+    id: "img-ref-cover",
+    buffer: tinyBuf,
+    mimeType: "image/png",
+    meta: { caption: "封面定妆", kind: "cover", model: "agy:nano-banana" },
+  });
+
+  // 1) auto 通道优先调用 agyImageFn，并传入真实临时参考图且结束后自动清理
+  let observedRefPath = "";
+  let restCalled = 0;
+  const agyRes = await generateAlterTaleImage({
+    store,
+    kind: "chapter",
+    eraName: "唐代·永贞革新",
+    player: "刘禹锡",
+    civ: "cn",
+    date: "永贞元年",
+    title: "第一回　巴山楚水",
+    text: "刘禹锡江畔远眺。",
+    referenceImageId: refSaved.id,
+    runPromptFn: async () => ({ text: '{"caption":"巴山远眺","scene":"Tang poet looking over river."}' }),
+    agyImageFn: async ({ referenceImagePath }) => {
+      observedRefPath = referenceImagePath;
+      const st = await fs.stat(referenceImagePath);
+      assert.ok(st.isFile() && st.size > 0);
+      return { buffer: tinyBuf, mimeType: "image/png", model: "agy:nano-banana" };
+    },
+    fetchFn: async () => {
+      restCalled += 1;
+      throw new Error("should not call REST when agy succeeds");
+    },
+    compressFn: async (buf, mime) => ({ buffer: buf, mimeType: mime }),
+  });
+
+  assert.equal(restCalled, 0);
+  assert.equal(agyRes.model, "agy:nano-banana");
+  assert.ok(observedRefPath.length > 0);
+  await assert.rejects(() => fs.stat(observedRefPath), { code: "ENOENT" });
+
+  // 2) auto 通道在 agy 失败且提供 apiKey 时回退 Gemini REST，且 402 返回清晰中文提示
+  let fallbackFetchCalls = 0;
+  const fallbackOk = await generateAlterTaleImage({
+    store,
+    kind: "cover",
+    eraName: "唐代·永贞革新",
+    player: "刘禹锡",
+    civ: "cn",
+    provider: "auto",
+    apiKey: "fallback-key",
+    runPromptFn: async () => ({ text: '{"caption":"长安夜雪","scene":"Tang poet in snow."}' }),
+    agyImageFn: async () => {
+      throw new Error("agy unavailable");
+    },
+    fetchFn: async () => {
+      fallbackFetchCalls += 1;
+      return {
+        ok: true,
+        async json() {
+          return { outputs: [{ type: "image", mime_type: "image/png", data: tinyPngB64 }] };
+        },
+      };
+    },
+    compressFn: async (buf, mime) => ({ buffer: buf, mimeType: mime }),
+  });
+  assert.equal(fallbackFetchCalls, 1);
+  assert.equal(fallbackOk.model, "gemini-nano-banana-2.1");
+
+  await assert.rejects(
+    () =>
+      generateAlterTaleImage({
+        store,
+        kind: "cover",
+        eraName: "唐代·永贞革新",
+        player: "刘禹锡",
+        civ: "cn",
+        provider: "auto",
+        apiKey: "depleted-key",
+        runPromptFn: async () => ({ text: '{"caption":"长安夜雪","scene":"Tang poet in snow."}' }),
+        agyImageFn: async () => {
+          throw new Error("agy failed");
+        },
+        fetchFn: async () => ({
+          ok: false,
+          status: 402,
+          statusText: "Payment Required",
+          async text() {
+            return "Your prepayment credits are depleted";
+          },
+        }),
+        compressFn: async (buf, mime) => ({ buffer: buf, mimeType: mime }),
+      }),
+    /预付额度不足（HTTP 402）/,
+  );
+
+  await fs.rm(tmp, { recursive: true, force: true });
 });

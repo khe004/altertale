@@ -11,11 +11,28 @@ function sanitizeSegment(raw, fallback = "item") {
   return cleaned || fallback;
 }
 
+function validateImageId(id) {
+  const clean = String(id || "").trim();
+  if (!clean || clean.includes("..") || !/^[a-zA-Z0-9_-]{3,80}$/.test(clean)) {
+    throw new Error(`非法图片标识: ${id}`);
+  }
+  return clean;
+}
+
+function extForMime(mimeType) {
+  const m = String(mimeType || "").toLowerCase();
+  if (m.includes("webp")) return "webp";
+  if (m.includes("png")) return "png";
+  if (m.includes("jpeg") || m.includes("jpg")) return "jpg";
+  return "webp";
+}
+
 export class AlterTaleStore {
   constructor(dataDir) {
     this.dataDir = path.resolve(dataDir);
     this.kvPath = path.join(this.dataDir, "kv.json");
     this.shelfDir = path.join(this.dataDir, "shelf");
+    this.imagesDir = path.join(this.dataDir, "images");
     this.exportsDir = path.join(this.dataDir, "exports");
     this.agyCwd = path.join(this.dataDir, "agy-cwd");
     this.kvCache = null;
@@ -25,6 +42,7 @@ export class AlterTaleStore {
   async ensureInitialized() {
     await fs.mkdir(this.dataDir, { recursive: true });
     await fs.mkdir(this.shelfDir, { recursive: true });
+    await fs.mkdir(this.imagesDir, { recursive: true });
     await fs.mkdir(this.exportsDir, { recursive: true });
     await fs.mkdir(this.agyCwd, { recursive: true });
     await this.loadKv();
@@ -144,6 +162,13 @@ export class AlterTaleStore {
     const id = article?.id || meta?.id;
     if (!id) throw new Error("missing article id");
     const doc = { ...meta, id, blocks: article.blocks || [] };
+    if (article?.coverImageId) {
+      doc.coverImageId = article.coverImageId;
+      doc.coverCaption = article.coverCaption || "";
+    } else {
+      delete doc.coverImageId;
+      delete doc.coverCaption;
+    }
     const p = this.shelfFilePath(id);
     const tmp = `${p}.tmp-${process.pid}-${Date.now()}`;
     await fs.writeFile(tmp, JSON.stringify(doc), "utf8");
@@ -158,6 +183,102 @@ export class AlterTaleStore {
       if (err?.code !== "ENOENT") throw err;
     }
     return { ok: true };
+  }
+
+  imageMetaPath(id) {
+    const safeId = validateImageId(id);
+    return path.join(this.imagesDir, `${safeId}.json`);
+  }
+
+  imageFilePath(id, ext = "webp") {
+    const safeId = validateImageId(id);
+    const safeExt = extForMime(ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`);
+    return path.join(this.imagesDir, `${safeId}.${safeExt}`);
+  }
+
+  async saveImage({ id, buffer, mimeType = "image/webp", meta = {} }) {
+    const safeId = validateImageId(id);
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new Error("图片数据为空");
+    }
+    await fs.mkdir(this.imagesDir, { recursive: true });
+    const ext = extForMime(mimeType);
+    const imgPath = this.imageFilePath(safeId, ext);
+    const metaPath = this.imageMetaPath(safeId);
+
+    // 清理同 ID 的其他格式旧文件
+    for (const candidateExt of ["webp", "png", "jpg"]) {
+      if (candidateExt === ext) continue;
+      await fs.rm(this.imageFilePath(safeId, candidateExt), { force: true }).catch(() => {});
+    }
+
+    const tmpImg = `${imgPath}.tmp-${process.pid}-${Date.now()}`;
+    await fs.writeFile(tmpImg, buffer);
+    await fs.rename(tmpImg, imgPath);
+
+    const storedMeta = {
+      id: safeId,
+      mimeType,
+      ext,
+      bytes: buffer.length,
+      caption: String(meta.caption || ""),
+      model: String(meta.model || ""),
+      kind: String(meta.kind || "chapter"),
+      createdAt: meta.createdAt || Date.now(),
+    };
+    const tmpMeta = `${metaPath}.tmp-${process.pid}-${Date.now()}`;
+    await fs.writeFile(tmpMeta, JSON.stringify(storedMeta), "utf8");
+    await fs.rename(tmpMeta, metaPath);
+
+    return {
+      ...storedMeta,
+      dataUrl: `data:${mimeType};base64,${buffer.toString("base64")}`,
+    };
+  }
+
+  async getImage(id) {
+    const safeId = validateImageId(id);
+    try {
+      const metaRaw = await fs.readFile(this.imageMetaPath(safeId), "utf8");
+      const meta = JSON.parse(metaRaw);
+      const ext = meta?.ext || extForMime(meta?.mimeType);
+      const buffer = await fs.readFile(this.imageFilePath(safeId, ext));
+      const mimeType = meta?.mimeType || `image/${ext === "jpg" ? "jpeg" : ext}`;
+      return {
+        ...meta,
+        id: safeId,
+        mimeType,
+        ext,
+        buffer,
+        dataUrl: `data:${mimeType};base64,${buffer.toString("base64")}`,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async deleteImage(id) {
+    const safeId = validateImageId(id);
+    await fs.rm(this.imageMetaPath(safeId), { force: true }).catch(() => {});
+    for (const ext of ["webp", "png", "jpg"]) {
+      await fs.rm(this.imageFilePath(safeId, ext), { force: true }).catch(() => {});
+    }
+    return { ok: true };
+  }
+
+  async listImages() {
+    await fs.mkdir(this.imagesDir, { recursive: true });
+    const entries = await fs.readdir(this.imagesDir, { withFileTypes: true });
+    const items = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      try {
+        const raw = await fs.readFile(path.join(this.imagesDir, entry.name), "utf8");
+        const meta = JSON.parse(raw);
+        if (meta && meta.id) items.push(meta);
+      } catch {}
+    }
+    return items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   }
 
   async saveExportFile(filename, data) {

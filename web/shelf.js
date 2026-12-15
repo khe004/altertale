@@ -29,7 +29,8 @@
         const st = c.state || {};
         const brief = c.text ? "" : (st.events || []).filter(e => e.known !== false).map(e => `${e.date ? e.date + "，" : ""}${e.who || ""}${e.what || ""}${e.result ? "，" + e.result : ""}`).join("\n") || st.chronicle || "";
         if (c.text || brief) {
-          blocks.push({ k: "ch", n: i + 1, title: strip(c.title) || `第${E.cn(i + 1)}回`, text: c.text || "", brief });
+          blocks.push({ k: "ch", n: i + 1, title: strip(c.title) || `第${E.cn(i + 1)}回`, text: c.text || "", brief,
+            ...(c.imageId ? { imageId: c.imageId, imageCaption: c.imageCaption || "" } : {}) });
           chapters++; chars += String(c.text || brief).length;
         }
         if (c.decision) blocks.push({ k: "order", who: E.orderLabel(ctx, i), text: c.decision });
@@ -48,11 +49,12 @@
     // 一条路一本：局号 + 历代命令与结局的指纹
     const path = segs.map(s => (s.chapters || []).map(c => c.decision || "").join("|") + "#" + (((s.chapters || []).at(-1) || {}).state || {}).ending?.title).join("/");
     let h = 0; for (let i = 0; i < path.length; i++) h = (h * 31 + path.charCodeAt(i)) | 0;
-    return { id: `${g.storyId}-${(h >>> 0).toString(36)}`, title, sub, eras: names, chapters, chars, end, blocks };
+    return { id: `${g.storyId}-${(h >>> 0).toString(36)}`, title, sub, eras: names, chapters, chars, end, blocks,
+      ...(g.coverImageId ? { coverImageId: g.coverImageId, coverCaption: g.coverCaption || "" } : {}) };
   }
 
   // 内容指纹：同一局没变就不重写
-  const sig = a => { let h = 0; const s = JSON.stringify(a.blocks) + a.title; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
+  const sig = a => { let h = 0; const s = JSON.stringify(a.blocks) + a.title + (a.coverImageId || ""); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; };
 
   function split(blocks) {
     const parts = [[]]; let size = 0;
@@ -156,6 +158,7 @@
     const s = sig(a);
     if (prev && prev.sig === s) return { changed: false, article: prev };
     const meta = { title: a.title, sub: a.sub, eras: a.eras, chapters: a.chapters, chars: a.chars, end: a.end, sig: s,
+      ...(a.coverImageId ? { coverImageId: a.coverImageId, coverCaption: a.coverCaption || "" } : {}),
       createdAt: prev ? prev.createdAt : Date.now(), updatedAt: Date.now() };
     await b.put(a, meta);
     cache = [{ id: a.id, ...meta }, ...cache.filter(x => x.id !== a.id)];
