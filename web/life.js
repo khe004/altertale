@@ -6,13 +6,17 @@
   const P = row => ({ name: row[0], zi: row[10] === "west" ? "" : row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8], role: row[10] === "west" && L.WEST[row[0]] || ["臣将文士", "君主", "后妃"][row[9] || 0], ...(row[10] ? { civ: row[10] } : {}) });
   L.person = P;
 
-  // 西方人物（试点上网页）：西方舆图里史料较多的十二人，身份各异，不进随机抽签，在开局页单列、点名即选。
-  // 名单 data/lives/west/index.js（AT.lives.west，四百多人）点西方人物时才载入；页面只放出这几位。值为命签上的身份。
+  // 西方人物：data/lives/west/index.js（AT.lives.west，随页载入），与华夏人物一起抽签（Version 129 起全面上线）。
+  // L.WEST 是开局页单列的十二位代表人物（身份各异），值为命签上的身份；其余西方人物按名单里的身份栏。
   L.WEST = {
     "伯利克利": "政治家", "汉尼拔": "统帅", "恺撒": "统帅、独裁官", "西塞罗": "演说家、文人", "但丁": "诗人", "贞德": "农家女、军人",
     "哥伦布": "航海家", "米开朗琪罗": "艺术家", "马丁·路德": "宗教改革者", "伽利略": "科学家", "本杰明·富兰克林": "印刷商、科学家、外交家", "拿破仑·波拿巴": "将军、皇帝",
   };
-  L.westRows = () => (AT.lives.west || []).filter(r => L.WEST[r[0]]);
+  L.westRows = () => AT.lives.west || [];
+  // 文明：华夏（主池 + 史料稀少）与西方，各行末位标 "west" 的是西方
+  L.CIVS = { "": "华夏与西方", hx: "只抽华夏", west: "只抽西方" };
+  L.all = (civ = "") => [...(civ === "west" ? [] : [...AT.lives.people, ...(AT.lives.pilot || [])]), ...(civ === "hx" ? [] : L.westRows())];
+  const sameCiv = (r, civ) => (r[10] === "west") === (civ === "west");
 
   // 体量：小人物 5～9 件，大人物 10 件以上
   L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）", pilot: "史料稀少（2～4 件）" };
@@ -23,9 +27,9 @@
   L.ROLES = { "": "不限身份", minister: "臣将文士", ruler: "君主", consort: "后妃" };
   const ROLE_NO = { minister: 0, ruler: 1, consort: 2 };
   const RULER_WEIGHT = 0.35, THIN_WEIGHT = 0.15;
-  L.pool = (f = {}) => (f.size === "pilot" ? AT.lives.pilot || [] : f.size ? AT.lives.people : [...AT.lives.people, ...(AT.lives.pilot || [])]).filter(r =>
+  L.pool = (f = {}) => L.all(f.civ).filter(r =>
     (f.era == null || f.era === "" || AT.lives.eras[r[3]] === f.era) &&
-    (!f.size || f.size === "pilot" || (f.size === "small" ? r[5] < 10 : r[5] >= 10)) &&
+    (!f.size || (f.size === "pilot" ? r[5] < L.THIN : r[5] >= L.THIN && (f.size === "small" ? r[5] < 10 : r[5] >= 10))) &&
     (!f.role || (r[9] || 0) === ROLE_NO[f.role]));
   L.pick = (f, rand = Math.random, not) => {
     let pool = L.pool(f);
@@ -36,7 +40,7 @@
     for (const r of pool) { x -= w(r); if (x < 0) return P(r); }
     return P(pool[pool.length - 1]);
   };
-  L.find = name => { const r = AT.lives.people.find(r => r[0] === name) || (AT.lives.pilot || []).find(r => r[0] === name) || L.westRows().find(r => r[0] === name); return r ? P(r) : null; };
+  L.find = name => { const r = L.all().find(r => r[0] === name); return r ? P(r) : null; };
   L.book = id => AT.lives.books.find(b => b[0] === id);
   L.missing = p => p.books.filter(id => !AT.lifeBooks[id]);
 
@@ -88,9 +92,9 @@
   };
 
   // 换个视角：与此人同历大事、自己也在池里（主池或史料稀少）的人，[{p, shared, events}]，同历多的在前
-  L.byLife = life => { const all = life.civ === "west" ? L.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])]; const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
+  L.byLife = life => { const all = L.all().filter(r => sameCiv(r, life.civ)); const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
   L.related = (p, n = 6) => {
-    const evs = L.events(p), all = p.civ === "west" ? L.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])];
+    const evs = L.events(p), all = L.all().filter(r => sameCiv(r, p.civ));
     return L.costars(p, evs, 40).map(([w, k]) => {
       const r = all.find(r => r[0] === w && r[4].some(b => p.books.includes(b)));
       return r && { p: P(r), shared: k, events: evs.filter(e => e.who.includes(w)).map(e => e.t) };
@@ -441,7 +445,7 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
   // 投影：编纂时存的 [k, ox, oy]；早先的存档没有，按此人的行迹重算
   L.proj = function (ev) {
     if (ev.proj) return ev.proj;
-    const p = ([...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => r[0] === ev.life.name).map(P).find(q => q.books.join() === ev.life.books.join())) || L.find(ev.life.name);
+    const p = (L.all().filter(r => r[0] === ev.life.name && sameCiv(r, ev.life.civ)).map(P).find(q => q.books.join() === ev.life.books.join())) || L.find(ev.life.name);
     if (!p) return null;
     // 按存下的地点坐标反推（编纂时的取景可能与现在的规则不同）
     const pl = L.material(p).places.filter(x => ev.places[x.name]);

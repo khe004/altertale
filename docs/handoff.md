@@ -21,7 +21,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: <当前会话链接>
   ```
-- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 128，西方人物地图有底图；Version 127 随机一生加西方十二人，西方史传笔调；Version 126 史料稀少的人正式上线），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
+- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 129，西方人物全面上线、与华夏混抽；Version 128 西方人物地图有底图；Version 127 随机一生加西方十二人，西方史传笔调；Version 126 史料稀少的人正式上线），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
 - 发布：`file_path` = `web/index.html`，`url` 填上面的链接，`files` 映射：
   `data/characters.js`、`data/background.js`、`data/eras/ruchuan.js`、`data/eras/hanzhong.js`、`data/eras/jingzhou.js`、`data/eras/fujingzhou.js`、`data/eras/beifa.js`、`data/eras/yiling.js`、`data/eras/dongxi.js`、`data/eras/kongming.js`、`data/eras/nanzheng.js`、`data/eras/qishan.js`、`data/eras/zaichu.js`、`data/eras/wuzhang.js`、`data/eras/guanzhong.js`、`data/eras/qianli.js`、`engine.js` → 对应的 `web/...` 文件。
   新对话第一次发布会被拒（"没读过已发布内容"）：先用 Artifact `read` + `path` 读回被点名的文件，确认与上一个提交一致后再发。
@@ -166,11 +166,12 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - playtest：`--pull loose|tight`。
 - 宽松离轨后回数是个范围（Version 119，engine.js `E.turnCap`、`flexAt`）：原定回数前两回起，大局已定即可给 ending；还有未见分晓的大事就接着打，最多多 4 回。延长的回合必须让那件大事明显推进，连两回无分晓就要分胜负。
 
-## 随机一生：西方人物与西方文风（试点；Version 127 起十二人上网页）
+## 随机一生：西方人物与西方文风（Version 127 十二人上网页，Version 129 全面上线）
 
 - 数据：华夏舆图姊妹篇西方舆图（huaxia_map `YUTU_SERIES=series/west node build-series.mjs`），`node tools/import-west.mjs` 写出 `web/data/lives/west/`（AT.lives.west，416 人，卷 id 为 `west/<卷>`，暂无底图与疆域，不进随机抽签）。
 - 行末多一位文明标记 `west`，编纂后存为 `era.life.civ`。engine.js `westNarrate`：仿普鲁塔克（公元 500 年前）或茨威格、大仲马（之后）的中译本，章名代替回目，称谓用当地头衔。华夏人物与三国线提示逐字不变。
 - playtest：`--life 恺撒 --narrate 3` 可顺带写出前几回正文看文风。
 - 上网页（Version 127，发布时 `files` 加 `data/lives/west/index.js` 与十二人用到的 18 个西方分卷包）：life.js `L.WEST` 列十二位史料较多、身份各异的人（伯利克利、汉尼拔、恺撒、西塞罗、但丁、贞德、哥伦布、米开朗琪罗、马丁·路德、伽利略、富兰克林、拿破仑），值是命签上的身份。开局页「随机一生」单列一排按钮，输入框也能联想；不进随机抽签。`west/index.js` 点这些人或读到西方的局时才载入（`lifeWestLoad`）；其余四百多人仍只在 playtest 里用。
 - 西方人物的底图：`web/data/lives/west/geo.js`（AT.lifeGeoWest，`node tools/import-west-geo.mjs` 从 huaxia_map basemaps/europe/units.topo.json 取陆地与海岸，化简后约 390 KB，只在西方的局载入），`L.westBase` 画海、陆地、海岸线。画时 `L.layout` 重新取景：只框住主要活动的地方（离中心不超过第七成那处距离的 1.6 倍），远处的点贴在框边、标「（图外）」；地名逐个找不压字、不压点的位置，挪开的画细引线；圆点不动，存档里的坐标不改，旧存档也生效。编纂时十五公里内的地点并成一处（雅典卫城、剧场并入雅典）；图例里「民」「争」写成「无主」「交战或未定」。发布时 `files` 加 `data/lives/west/geo.js`。（Kai 嫌伯利克利地图挤成一团、没有底图，Version 128）
+- 全面上线（Version 129，Kai 定「混着抽，另可只选一边」）：`import-west.mjs` 收亲历 2 件以上、1911 年以前的 1441 人（5 件以上 416，2～4 件 1025 算史料稀少），身份列取自 `tools/west-roles.json`（一次性用模型分好的 0 臣将文士/1 君主/2 后妃，教宗、独裁官、僭主算 0，在位女王算 1；新人没列进去时默认 0）。`west/index.js` 随页载入，`L.all(civ)` 合并华夏主池、史料稀少、西方；开局页多一个下拉「华夏与西方/只抽华夏/只抽西方」，朝代下拉随之只列有人的时代。不限时西方约占三成四。同名：速不台、窝阔台、拔都两边都有，按名字找先给华夏；西方内部亨利二世、腓力二世等重名各两人，按名字只能选到第一个，抽签不受影响。发布时 `files` 加 `data/lives/west/index.js` 与全部西方分卷包。
 - 推演提示里随机一生新加的核对规则（年号干支、贬所、诗文名篇、他朝官名）对西方人物换成公元、流放地、著作画作发明发现、别国别时代头衔；说书第 6 条补上年岁生死行踪一致、已故者不出场。华夏人物的提示逐字不变（用四个编纂样本比对过）。
