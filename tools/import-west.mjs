@@ -3,7 +3,8 @@
 // 再跑：node tools/import-west.mjs [huaxia_map 目录，默认 ../huaxia_map]
 // 产出 web/data/lives/west/：index.js（名单，AT.lives.west；不进随机抽签）与各卷包（卷 id 写作 "west/<卷>"）。暂无底图与疆域。
 // 数据出处：华夏舆图·西方舆图，CC BY-SA 4.0。
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs';
+import { biosOf } from './bios/pack.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,10 +49,13 @@ writeFileSync(join(OUT, 'index.js'), head + `(function (AT) {
   L.west = W.people.map(r => (r[3] += base, r));
 })(globalThis.AT = globalThis.AT || {});\n`);
 const bio = people;
+// 编年生平（tools/bios/west.json），只放进此人所在的第一卷
+const BIOS = existsSync(join(ROOT, 'tools', 'bios', 'west.json')) ? JSON.parse(readFileSync(join(ROOT, 'tools', 'bios', 'west.json'), 'utf8')) : {};
 for (const id of need) {
   const evs = events.filter(e => e.book === id).map(e => [e.year, e.month, e.cal, e.title, e.kind, e.place, e.modern, e.lon, e.lat, e.people, e.posthumous, e.refs, e.text]);
   const ps = {};
   for (const p of bio) { const v = p.volumes.find(v => v.book === id); if (v) ps[p.name] = [p.zi || '', p.life, p.bio, v.faction]; }
-  writeFileSync(join(OUT, id + '.js'), head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify('west/' + id)}] = ` + JSON.stringify({ events: evs, people: ps }) + '; })(globalThis.AT = globalThis.AT || {});\n');
+  const bs = biosOf('west/' + id, BIOS, bio.map(p => ({ ...p, volumes: p.volumes.map(v => ({ ...v, book: 'west/' + v.book })) })));
+  writeFileSync(join(OUT, id + '.js'), head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify('west/' + id)}] = ` + JSON.stringify({ events: evs, people: ps, ...(bs ? { bios: bs } : {}) }) + '; })(globalThis.AT = globalThis.AT || {});\n');
 }
 console.log(`西方试点 ${pool.length} 人，${need.size} 卷`);

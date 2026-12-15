@@ -6,7 +6,8 @@
 //   web/data/lives/<卷>.js       分卷包：该卷全部事件与人物，以及该卷的疆域（各拼块归哪个种子点、种子点随时间归哪方）
 //   web/data/lives/geo.js        底图：今地级区拼块（华夏舆图 basemaps/china，按拓扑简化）、河流、湖泊
 // 数据出处：华夏舆图，CC BY-SA 4.0。
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs';
+import { biosOf } from './bios/pack.mjs';
 import { join, dirname } from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -207,6 +208,8 @@ console.log(`试点池 ${pilot.length} 人（亲历 ${PILOT_MIN}～${MIN_EVENTS 
 // 分卷包。事件：[年, 月, 原书纪年, 标题, 类别, 地名, 今地, 经度, 纬度, 人物, 身后, 出处, 正文]；人物：{名: [字, 生卒, 简介, 势力, 行迹补点?]}
 // 行迹补点（华夏舆图 books/_stops.js）：此人没有单独成事件的任职、贬谪、居住地点，[年, 月, 地名, 今地, 经度, 纬度, 说明]，只在有时才带
 const bio = new Map(people.map(p => [p.name + '\u0001' + p.volumes.map(v => v.book).join(','), p]));
+// 编年生平（tools/bios/huaxia.json，据维基百科与舆图整理，见 tools/bios/README.md）：只放进此人所在的第一卷，校验不过的不放
+const BIOS = existsSync(join(ROOT, 'tools', 'bios', 'huaxia.json')) ? JSON.parse(readFileSync(join(ROOT, 'tools', 'bios', 'huaxia.json'), 'utf8')) : {};
 let bytes = 0;
 for (const id of needBooks) {
   const evs = events.filter(e => e.book === id).map(e => [e.year, e.month, e.cal, e.title, e.kind, e.place, e.modern, e.lon, e.lat, e.people, e.posthumous, e.refs, e.text]);
@@ -218,7 +221,8 @@ for (const id of needBooks) {
     const st = (p.stops || []).filter(s => s.book === id).map(s => [s.year, s.month, s.place, s.modern, s.lon, s.lat, s.note]);
     if (st.length) ps[p.name].push(st);
   }
-  const s = head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify(id)}] = ` + JSON.stringify({ events: evs, people: ps, terr: terrOf(id) }) + '; })(globalThis.AT = globalThis.AT || {});\n';
+  const bs = biosOf(id, BIOS, bio.values());
+  const s = head + `(function (AT) { (AT.lifeBooks = AT.lifeBooks || {})[${JSON.stringify(id)}] = ` + JSON.stringify({ events: evs, people: ps, terr: terrOf(id), ...(bs ? { bios: bs } : {}) }) + '; })(globalThis.AT = globalThis.AT || {});\n';
   bytes += Buffer.byteLength(s);
   writeFileSync(join(OUT, id + '.js'), s);
 }
