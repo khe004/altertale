@@ -140,13 +140,45 @@ window.AT_HOST = {
     return await callTool("altertale_load_life_data", { name });
   },
   images: {
-    generate: async (payload) => {
+    generate: async (payload, onProgress) => {
       await ensureReady();
-      const res = await callTool("altertale_image_generate", payload || {});
-      if (res && res.id && res.dataUrl) {
-        imgCache.set(res.id, { id: res.id, caption: res.caption || "", mimeType: res.mimeType, dataUrl: res.dataUrl });
+      const start = await callTool("altertale_image_start", payload || {});
+      const jobId = start && start.jobId;
+      if (!jobId) throw new Error("无法启动配图任务");
+
+      const deadline = Date.now() + 300_000;
+      let pollErrCount = 0;
+      for (;;) {
+        if (Date.now() > deadline) {
+          throw new Error("配图生成超时（超过 5 分钟），请点击重画再试");
+        }
+        let poll;
+        try {
+          poll = await callTool("altertale_image_poll", { jobId, waitMs: 1500 });
+          pollErrCount = 0;
+        } catch (err) {
+          pollErrCount += 1;
+          if (pollErrCount >= 3) throw err;
+          await sleep(400);
+          continue;
+        }
+        if (typeof onProgress === "function") {
+          try {
+            onProgress({ stage: (poll && poll.stage) || "", elapsedMs: (poll && poll.elapsedMs) || 0 });
+          } catch {}
+        }
+        if (poll && poll.done) {
+          if (poll.status === "done" && poll.result) {
+            const res = poll.result;
+            if (res.id && res.dataUrl) {
+              imgCache.set(res.id, { id: res.id, caption: res.caption || "", mimeType: res.mimeType, dataUrl: res.dataUrl });
+            }
+            return res;
+          }
+          throw new Error((poll && poll.error) || "配图生成失败");
+        }
+        await sleep(150);
       }
-      return res;
     },
     get: async (id) => {
       if (!id) return null;

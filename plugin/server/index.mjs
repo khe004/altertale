@@ -12,7 +12,7 @@ import {
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod";
 import { AgyJobManager, listAgyModels } from "./agyRunner.mjs";
-import { generateAlterTaleImage } from "./imageRunner.mjs";
+import { generateAlterTaleImage, ImageJobManager } from "./imageRunner.mjs";
 import { loadLifeData } from "./lifeDataLoader.mjs";
 import { AlterTaleShelfBackup } from "./shelfBackup.mjs";
 import { AlterTaleStore } from "./store.mjs";
@@ -98,6 +98,7 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
     repoRoot: resolvedRepoRoot,
     shelfBackup,
   });
+  const imageJobs = new ImageJobManager({ store });
 
   const server = new McpServer({
     name: "altertale",
@@ -516,48 +517,81 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
     },
   );
 
+  const IMAGE_GENERATE_SCHEMA = {
+    kind: z.enum(["cover", "chapter"]).nullish(),
+    eraName: z.string().nullish(),
+    player: z.string().nullish(),
+    civ: z.string().nullish(),
+    date: z.string().nullish(),
+    title: z.string().nullish(),
+    setting: z.string().nullish(),
+    text: z.string().nullish(),
+    selfTitle: z.string().nullish(),
+    referenceImageId: z.string().nullish(),
+    model: z.string().nullish(),
+  };
+
+  const toImageArgs = (args = {}) => ({
+    kind: args.kind || "chapter",
+    eraName: args.eraName || "",
+    player: args.player || "",
+    civ: args.civ || "",
+    date: args.date || "",
+    title: args.title || "",
+    setting: args.setting || "",
+    text: args.text || "",
+    selfTitle: args.selfTitle || "",
+    referenceImageId: args.referenceImageId || "",
+    model: args.model || "",
+  });
+
   registerAppTool(
     server,
     "altertale_image_generate",
     {
       title: "AlterTale Image Generate",
       description: "Generate a cover or chapter illustration for the active AlterTale story using Nano Banana.",
-      inputSchema: {
-        kind: z.enum(["cover", "chapter"]).nullish(),
-        eraName: z.string().nullish(),
-        player: z.string().nullish(),
-        civ: z.string().nullish(),
-        date: z.string().nullish(),
-        title: z.string().nullish(),
-        setting: z.string().nullish(),
-        text: z.string().nullish(),
-        selfTitle: z.string().nullish(),
-        referenceImageId: z.string().nullish(),
-        model: z.string().nullish(),
-      },
+      inputSchema: IMAGE_GENERATE_SCHEMA,
       _meta: APP_ONLY,
     },
     async (args) => {
       try {
         const res = await generateAlterTaleImage({
           store,
-          kind: args.kind || "chapter",
-          eraName: args.eraName || "",
-          player: args.player || "",
-          civ: args.civ || "",
-          date: args.date || "",
-          title: args.title || "",
-          setting: args.setting || "",
-          text: args.text || "",
-          selfTitle: args.selfTitle || "",
-          referenceImageId: args.referenceImageId || "",
-          model: args.model || "",
+          ...toImageArgs(args),
         });
         return jsonResult(res);
       } catch (err) {
         return errorResult(err?.message || String(err));
       }
     },
+  );
+
+  registerAppTool(
+    server,
+    "altertale_image_start",
+    {
+      title: "AlterTale Image Start",
+      description: "Start an asynchronous cover or chapter illustration job and return its jobId immediately.",
+      inputSchema: IMAGE_GENERATE_SCHEMA,
+      _meta: APP_ONLY,
+    },
+    async (args) => jsonResult(imageJobs.start(toImageArgs(args))),
+  );
+
+  registerAppTool(
+    server,
+    "altertale_image_poll",
+    {
+      title: "AlterTale Image Poll",
+      description: "Poll status and result of a running AlterTale illustration job.",
+      inputSchema: {
+        jobId: z.string(),
+        waitMs: z.number().int().min(0).max(4000).nullish(),
+      },
+      _meta: APP_ONLY,
+    },
+    async ({ jobId, waitMs }) => jsonResult(await imageJobs.poll(jobId, waitMs ?? 1500)),
   );
 
   registerAppTool(
@@ -605,7 +639,7 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
     },
   );
 
-  return { server, store, jobs, turnManager, shelfBackup };
+  return { server, store, jobs, turnManager, shelfBackup, imageJobs };
 }
 
 function isMainModule() {

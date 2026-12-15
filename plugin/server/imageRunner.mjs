@@ -520,31 +520,33 @@ export async function generateImageViaAgy({
   cwd = "",
   agyBin = resolveAgyBin(),
   timeoutMs = 150_000,
+  onRetry = null,
 }) {
   const agyModel = model && !model.includes("nano-banana") ? model : "gemini-4-hydrogen-low";
-  try {
-    return await runSingleAgyImageAttempt({
-      styledPrompt,
-      imageName,
-      referenceImagePath,
-      agyModel,
-      cwd,
-      agyBin,
-      timeoutMs,
-    });
-  } catch (err) {
-    if (!isTransientCapacityError(err?.message)) throw err;
-    await new Promise((r) => setTimeout(r, 3000));
-    return await runSingleAgyImageAttempt({
-      styledPrompt,
-      imageName,
-      referenceImagePath,
-      agyModel,
-      cwd,
-      agyBin,
-      timeoutMs,
-    });
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await runSingleAgyImageAttempt({
+        styledPrompt,
+        imageName,
+        referenceImagePath,
+        agyModel,
+        cwd,
+        agyBin,
+        timeoutMs,
+      });
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientCapacityError(err?.message) || attempt >= 2) {
+        throw err;
+      }
+      if (typeof onRetry === "function") {
+        try { onRetry(attempt + 1); } catch {}
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
   }
+  throw lastErr;
 }
 
 export function extractImageFromInteractionResponse(json) {
@@ -645,7 +647,13 @@ export async function generateAlterTaleImage({
   agyImageFn = generateImageViaAgy,
   compressFn = compressImageBuffer,
   apiKey: explicitApiKey = "",
+  onStage = null,
 }) {
+  const reportStage = (stage) => {
+    if (typeof onStage === "function") {
+      try { onStage(stage); } catch {}
+    }
+  };
   const effectiveProvider = (
     provider ||
     (explicitApiKey ? "gemini" : "") ||
@@ -661,6 +669,7 @@ export async function generateAlterTaleImage({
   }
 
   const t0 = Date.now();
+  reportStage("正在提炼画面");
   const extractPrompt = buildSceneExtractorPrompt({ kind, eraName, player, civ, date, title, setting, text, selfTitle });
   let brief = null;
   const cfg = store?.getAgyConfigSync?.() || {};
@@ -698,6 +707,7 @@ export async function generateAlterTaleImage({
   const imageName = `altertale_${kind === "cover" ? "cover" : "ch"}_${Date.now().toString(36)}`;
   let generated = null;
 
+  reportStage("正在绘制插画");
   if (effectiveProvider === "gemini") {
     generated = await generateImageViaGeminiRest({ apiKey, styledPrompt, refImg, model, fetchFn });
   } else {
@@ -710,6 +720,7 @@ export async function generateAlterTaleImage({
         referenceImagePath: refPrep.filePath,
         model: quickModel,
         cwd: store?.agyCwd,
+        onRetry: () => reportStage("生图算力紧张，正在重试"),
       });
     } catch (err) {
       agyErr = err;
@@ -739,6 +750,7 @@ export async function generateAlterTaleImage({
     }
   }
 
+  reportStage("正在压缩保存");
   const compressed = await compressFn(generated.buffer, generated.mimeType);
   const id = `img-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
   const usedModel = generated.model || DEFAULT_IMAGE_MODEL;
@@ -764,4 +776,119 @@ export async function generateAlterTaleImage({
     model: usedModel,
     ms: Date.now() - t0,
   };
+}
+
+/** 异步管理生图任务，避免单次 MCP 工具调用超过 60s 默认超时 */
+export class ImageJobManager {
+  constructor({ store, generateFn = generateAlterTaleImage, ttlMs = 10 * 60_000 } = {}) {
+    this.store = store;
+    this.generateFn = generateFn;
+    this.ttlMs = ttlMs;
+    this.jobs = new Map();
+  }
+
+  prune() {
+    const now = Date.now();
+    for (const [id, job] of this.jobs.entries()) {
+      if (job.status !== "running" && job.finishedAt && now - job.finishedAt > this.ttlMs) {
+        this.jobs.delete(id);
+      }
+    }
+  }
+
+  start(args = {}) {
+    this.prune();
+    const jobId = `imgjob-${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+    const job = {
+      jobId,
+      status: "running",
+      stage: "正在提炼画面",
+      startedAt: Date.now(),
+      finishedAt: 0,
+      result: null,
+      error: null,
+      waiters: new Set(),
+    };
+    this.jobs.set(jobId, job);
+
+    const notifyWaiters = () => {
+      for (const wake of job.waiters) {
+        try { wake(); } catch {}
+      }
+      job.waiters.clear();
+    };
+
+    Promise.resolve()
+      .then(() =>
+        this.generateFn({
+          store: this.store,
+          ...args,
+          onStage: (stage) => {
+            if (job.status === "running" && stage) {
+              job.stage = String(stage);
+            }
+          },
+        }),
+      )
+      .then((res) => {
+        job.status = "done";
+        job.stage = "绘墨完成";
+        job.result = res;
+        job.finishedAt = Date.now();
+        notifyWaiters();
+      })
+      .catch((err) => {
+        job.status = "error";
+        job.error = (err && err.message) || String(err) || "配图生成失败";
+        job.finishedAt = Date.now();
+        notifyWaiters();
+      });
+
+    return {
+      jobId,
+      status: job.status,
+      stage: job.stage,
+      elapsedMs: 0,
+    };
+  }
+
+  async poll(jobId, waitMs = 1500) {
+    const job = this.jobs.get(jobId);
+    if (!job) {
+      return {
+        jobId,
+        done: true,
+        status: "missing",
+        stage: "",
+        elapsedMs: 0,
+        error: "生图任务不存在或已过期",
+      };
+    }
+
+    const clampedWait = Math.max(0, Math.min(Number(waitMs) || 0, 4000));
+    if (job.status === "running" && clampedWait > 0) {
+      await new Promise((resolve) => {
+        let timer = null;
+        const wake = () => {
+          if (timer) clearTimeout(timer);
+          job.waiters.delete(wake);
+          resolve();
+        };
+        job.waiters.add(wake);
+        timer = setTimeout(wake, clampedWait);
+      });
+    }
+
+    const done = job.status !== "running";
+    const endAt = done && job.finishedAt ? job.finishedAt : Date.now();
+    return {
+      jobId,
+      done,
+      status: job.status,
+      stage: job.stage,
+      elapsedMs: Math.max(0, endAt - job.startedAt),
+      ...(done && job.result ? { result: job.result } : {}),
+      ...(done && job.error ? { error: job.error } : {}),
+    };
+  }
 }
