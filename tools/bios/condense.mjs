@@ -120,6 +120,7 @@ if (cmd === 'submit') {
   const pick = args.includes('--all') ? R
     : args.includes('--pilot') ? R.filter(p => PILOT.includes(p.key))
     : args.includes('--redo-bad') ? R.filter(p => { const b = store[p.civ][p.key]; return b && b.bad; })
+    : args.includes('--redo-mismatch') ? R.filter(p => { const b = store[p.civ][p.key]; return b && b.match === '不符'; })
     : opt('--ids') ? R.filter(p => opt('--ids').split(',').includes(p.id))
     : opt('--names') ? R.filter(p => opt('--names').split(',').includes(p.name)) : null;
   if (!pick || !pick.length) { console.log('要指定 --pilot、--ids、--names、--redo-bad 或 --all'); process.exit(1); }

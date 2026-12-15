@@ -2,10 +2,10 @@
 // 认人：维基数据按名字（西方用原名）取候选，再加维基百科「名字 + 朝代」全文搜索的前几条；
 // 逐个比生卒年、是否为人、条目说明里有没有所在朝代，分数最高且领先的才算；对不上就记「无条目」，绝不挪用同名者。
 // 正文：华夏取中文维基，短于两千字再补英文；西方取英文维基。去掉参考文献、流行文化、小说戏曲等节，截到一万二千字。
-// 用法：node tools/bios/fetch.mjs [--pilot | --ids h0001,w0002 | --names 田丰,杨业 | --all] [--force | --retry-none]
+// 用法：node tools/bios/fetch.mjs [--pilot | --ids h0001,w0002 | --names 田丰,杨业 | --all] [--force | --retry-none | --retry-mismatch]
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { WORK, loadRoster, lifeYears, readJSON, writeJSON, PILOT } from './lib.mjs';
+import { WORK, OUT, loadRoster, lifeYears, readJSON, writeJSON, PILOT } from './lib.mjs';
 
 const args = process.argv.slice(2), opt = k => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; };
 const force = args.includes('--force');
@@ -77,7 +77,7 @@ async function candidates(p, rank) {
   const out = [];
   const list = [...ids];
   for (let i = 0; i < list.length; i += 40) {
-    const r = await get(WD + q({ action: 'wbgetentities', ids: list.slice(i, i + 40).join('|'), props: 'claims|sitelinks|descriptions|labels', languages: 'zh|zh-cn|zh-hans|zh-hant|zh-tw|en', sitefilter: 'zhwiki|enwiki' }));
+    const r = await get(WD + q({ action: 'wbgetentities', ids: list.slice(i, i + 40).join('|'), props: 'claims|sitelinks|descriptions|labels|aliases', languages: 'zh|zh-cn|zh-hans|zh-hant|zh-tw|en', sitefilter: 'zhwiki|enwiki' }));
     out.push(...Object.values(r.entities || {}));
   }
   return out;
@@ -93,6 +93,7 @@ function score(p, ent, rank) {
   if (!site) return { s: -1, why: ['没有对应语种的维基条目'] };
   // 名字：维基数据各中文标签、条目标题（去掉括注）都算；繁体条目名靠搜索排名补
   const names = [...Object.entries(ent.labels || {}).filter(([k]) => k.startsWith('zh') || k === 'en').map(([, v]) => v.value),
+    ...Object.entries(ent.aliases || {}).filter(([k]) => k.startsWith('zh') || k === 'en').flatMap(([, v]) => v.map(a => a.value)),
     ...Object.values(ent.sitelinks || {}).map(l => l.title.replace(/\s*[(（].*[)）]\s*$/, ''))];
   const same = names.includes(p.name) || (p.zi && names.includes(p.zi)), first = !!rank && rank.get(ent.id) === 0;
   // 先秦等公元前的人，维基数据的生卒多是估的：容差放宽到八年，「生于第一件事之后」「卒于最后一件事之前」放宽十年
@@ -110,7 +111,8 @@ function score(p, ent, rank) {
     if (hd != null && dy != null) { s += 3; why.push('卒年相符'); }
     if (!why.length && (by != null || dy != null)) { s += 1; why.push('在世期间相符'); }
   }
-  if (same) { s += 1; why.push('名字相同'); }
+  // 名字（含别名、条目标题）都对不上的候选重罚：试点全量里张耳认成赵歇、杨素认成杨坚，都是同时代、生卒相近的别人
+  if (same) { s += 1; why.push('名字相同'); } else { s -= 4; why.push('名字不同'); }
   if (first) { s += 1; why.push('搜索第一'); }
   const desc = Object.values(ent.descriptions || {}).map(d => d.value).join(' ');
   if (p.era.some(e => desc.includes(e))) { s += 1; why.push('说明里有朝代'); }
@@ -131,12 +133,17 @@ async function text(lang, title) {
   return t.length > 12000 ? t.slice(0, 12000) + '……（以下从略）' : t;
 }
 
+const MISMATCH = args.includes('--retry-mismatch') ? { huaxia: readJSON(OUT.huaxia, {}), west: readJSON(OUT.west, {}) } : {};
 let ok = 0, none = 0, i = 0;
 for (const p of pick) {
   i++;
   const f = join(WORK, 'fetch', p.id + '.json');
-  // 已抓过的跳过；--retry-none 时无条目的重抓（认人规则改了以后用）
-  if (!force && existsSync(f)) { const c = readJSON(f); if (c.src.length || !args.includes('--retry-none')) { c.src.length ? ok++ : none++; continue; } }
+  // 已抓过的跳过；--retry-none 时无条目的重抓，--retry-mismatch 时模型判「不符」的重抓（认人规则改了以后用）
+  if (!force && existsSync(f)) {
+    const c = readJSON(f), b = (MISMATCH[p.civ] || {})[p.key];
+    const again = (!c.src.length && args.includes('--retry-none')) || (b && b.match === '不符' && args.includes('--retry-mismatch'));
+    if (!again) { c.src.length ? ok++ : none++; continue; }
+  }
   try {
     const rank = new Map(), ents = await candidates(p, rank);
     const scored = ents.map(e => ({ e, ...score(p, e, rank) })).filter(x => x.s >= 0).sort((a, b) => b.s - a.s);
