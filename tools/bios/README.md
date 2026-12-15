@@ -14,7 +14,7 @@
 
 ## 跑法
 
-要在「altertale（维基与 API）」云环境里跑：它放行了 zh/en.wikipedia.org、www.wikidata.org、api.anthropic.com，环境变量里要有 `ANTHROPIC_API_KEY`。
+可以在 Kai 的 Mac 上跑（网络不受限，浓缩用 `--exec` 调本机命令行模型），或在「altertale（维基与 API）」云环境里跑：它放行了 zh/en.wikipedia.org、www.wikidata.org、api.anthropic.com，环境变量里要有 `ANTHROPIC_API_KEY`。
 
 ```sh
 # 0. 准备：舆图数据与依赖
@@ -32,6 +32,9 @@ node tools/bios/condense.mjs submit --pilot --direct   # 试点直调，几分�
 node tools/bios/condense.mjs submit --all              # 全量走批处理（半价），记下批次编号
 node tools/bios/condense.mjs collect <批次编号>         # 取回、校验、记账到 tools/spend.json
 node tools/bios/condense.mjs submit --redo-bad --direct # 校验没过的重跑一次
+
+# 3'. 不用 API：在本机用命令行模型浓缩（提示从标准输入进，JSON 从标准输出取），每人做完就存，断了重跑接着做
+node tools/bios/condense.mjs submit --pilot --exec 'agy -p' --jobs 3
 
 # 4. 导入分卷包
 node tools/import-huaxia.mjs && node tools/import-west.mjs

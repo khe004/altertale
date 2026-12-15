@@ -3,11 +3,12 @@
 // 用法：
 //   node tools/bios/condense.mjs submit [--pilot | --ids … | --names … | --all | --redo-bad] [--direct] [--model claude-sonnet-5-5]
 //       默认走批处理（半价，一般一小时内完成）；--direct 逐个直调，试点时快些
+//       --exec '命令' 不用 API：提示从标准输入交给本机命令行模型（如 'agy -p'），可加 --jobs 3、--force
 //   node tools/bios/condense.mjs collect <批次编号>     取回批处理结果、校验、记账
 //   node tools/bios/condense.mjs check                   只校验已有结果
 import { join } from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
-import Anthropic from '@anthropic-ai/sdk';
+import { spawn } from 'node:child_process';
 import { ROOT, WORK, OUT, loadRoster, readJSON, writeJSON, problems, PILOT } from './lib.mjs';
 
 const args = process.argv.slice(2), cmd = args[0], opt = k => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; };
@@ -64,7 +65,7 @@ function params(p) {
   } };
 }
 
-function accept(p, F, msg) {
+function accept(p, F, msg, by = MODEL) {
   if (msg.stop_reason === 'refusal') return { err: '模型拒答' };
   if (msg.stop_reason === 'max_tokens') return { err: '输出被截断' };
   const t = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
@@ -73,7 +74,7 @@ function accept(p, F, msg) {
     id: p.id, match: j.match, line: j.line, years: j.years.map(r => [r.y, r.m, r.place, r.what]),
     kin: j.kin, doubt: j.doubt, depth: j.depth,
     src: j.match === '相符' && F ? F.src.map(s => ({ title: `${s.lang === 'zh' ? '中文' : '英文'}维基·${s.title}`, url: s.url })) : [],
-    model: MODEL, at: new Date().toISOString().slice(0, 10)
+    model: by, at: new Date().toISOString().slice(0, 10)
   };
   if (b.match !== '相符') b.src = [];
   b.src.push({ title: p.civ === 'west' ? '西方舆图' : '华夏舆图' });
@@ -95,7 +96,23 @@ const report = ids => {
   console.log(rows.join('\n'));
 };
 
-let _c; const client = new Proxy({}, { get: (_, k) => (_c = _c || new Anthropic())[k] });
+let _c; const client = new Proxy({}, { get: (_, k) => { if (!_c) throw new Error('先 await sdk()'); return _c[k]; } });
+const sdk = async () => { if (!_c) { const { default: Anthropic } = await import('@anthropic-ai/sdk'); _c = new Anthropic(); } };
+
+// --exec：不用 API，把提示从标准输入交给本机的命令行模型（如 'agy -p'、'claude -p'），从标准输出里取 JSON
+const SHAPE = `
+
+只输出一个 JSON 对象，不要任何其他文字，不加代码块标记，格式：
+{"match":"相符|不符|无条目","line":"…","years":[{"y":公历年整数,"m":月整数,"place":"…","what":"…"}],"kin":"…","doubt":"…","depth":"多|中|少"}`;
+function runExec(command, input, ms = 600000) {
+  return new Promise((ok, no) => {
+    const ch = spawn(command, { shell: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '', err = ''; const t = setTimeout(() => { ch.kill('SIGKILL'); no(new Error('超时')); }, ms);
+    ch.stdout.on('data', d => out += d); ch.stderr.on('data', d => err += d);
+    ch.on('close', code => { clearTimeout(t); code === 0 ? ok(out) : no(new Error(`退出码 ${code}：${err.slice(-300)}`)); });
+    ch.stdin.end(input);
+  });
+}
 if (cmd === 'submit') {
   const pick = args.includes('--all') ? R
     : args.includes('--pilot') ? R.filter(p => PILOT.includes(p.key))
@@ -105,7 +122,26 @@ if (cmd === 'submit') {
   if (!pick || !pick.length) { console.log('要指定 --pilot、--ids、--names、--redo-bad 或 --all'); process.exit(1); }
   const miss = pick.filter(p => !existsSync(join(WORK, 'fetch', p.id + '.json')));
   if (miss.length) console.log(`注意：${miss.length} 人还没抓过条目（如 ${miss.slice(0, 5).map(p => p.name).join('、')}），只按舆图整理`);
-  if (args.includes('--direct')) {
+  if (opt('--exec')) {
+    // 已有合格结果的跳过（加 --force 重做），每人做完就存，断了重跑接着做
+    const todo = args.includes('--force') ? pick : pick.filter(p => { const b = store[p.civ][p.key]; return !b || b.bad; });
+    const queue = todo.slice(), jobs = +(opt('--jobs') || 3); let n = 0, done = 0;
+    console.log(`用「${opt('--exec')}」整理 ${todo.length} 人（跳过已有 ${pick.length - todo.length}），并发 ${jobs}`);
+    await Promise.all(Array.from({ length: jobs }, async () => {
+      for (let p; (p = queue.shift());) {
+        const { F, body } = params(p);
+        try {
+          const out = await runExec(opt('--exec'), body.messages[0].content + SHAPE);
+          const a = out.indexOf('{'), z = out.lastIndexOf('}'); n++;
+          const r = accept(p, F, { stop_reason: 'end_turn', content: [{ type: 'text', text: a >= 0 ? out.slice(a, z + 1) : out }] }, opt('--exec'));
+          console.log(`${++done}/${todo.length} ${p.id} ${p.name}：${r.err || `${r.b.match}，${r.b.depth}，${r.b.years.length} 条${r.b.bad ? `；问题：${r.b.bad.join('、')}` : ''}`}`);
+          save();
+        } catch (e) { console.log(`${++done}/${todo.length} ${p.id} ${p.name}：调用出错 ${e.message}`); }
+      }
+    }));
+    save(); ledger(`bios condense --exec "${opt('--exec')}" ${todo.length} 人（本机命令行，不计 API 费用）`, n, 0);
+  } else if (args.includes('--direct')) {
+    await sdk();
     let usd = 0, n = 0;
     const queue = pick.slice();
     await Promise.all(Array.from({ length: 4 }, async () => {
@@ -120,12 +156,14 @@ if (cmd === 'submit') {
     }));
     save(); report(pick.map(p => p.id)); ledger(`bios condense --direct ${MODEL} ${pick.length} 人`, n, usd);
   } else {
+    await sdk();
     const reqs = pick.map(p => ({ custom_id: p.id, params: params(p).body }));
     const batch = await client.messages.batches.create({ requests: reqs });
     writeJSON(join(WORK, 'batches', batch.id + '.json'), { id: batch.id, model: MODEL, ids: pick.map(p => p.id), created: batch.created_at });
     console.log(`已提交批处理 ${batch.id}，${reqs.length} 人。一般一小时内完成，之后跑：node tools/bios/condense.mjs collect ${batch.id}`);
   }
 } else if (cmd === 'collect') {
+  await sdk();
   const id = args[1] || readdirSync(join(WORK, 'batches')).sort().pop().replace(/\.json$/, '');
   const b = await client.messages.batches.retrieve(id);
   if (b.processing_status !== 'ended') { console.log(`批处理 ${id} 还在跑：${JSON.stringify(b.request_counts)}`); process.exit(0); }
