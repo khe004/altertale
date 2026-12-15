@@ -15,7 +15,7 @@ import {
 } from "../server/agyRunner.mjs";
 import { createAlterTaleServer } from "../server/index.mjs";
 import { createEngineContext, ensureLifeLoaded } from "../server/engineContext.mjs";
-import { buildStyledImagePrompt, generateAlterTaleImage, ImageJobManager, parseAgyImageResult } from "../server/imageRunner.mjs";
+import { buildStyledImagePrompt, computeAgingContext, generateAlterTaleImage, ImageJobManager, parseAgyImageResult, parseHistoricalYear } from "../server/imageRunner.mjs";
 import { loadLifeData } from "../server/lifeDataLoader.mjs";
 import { AlterTaleShelfBackup } from "../server/shelfBackup.mjs";
 import { AlterTaleStore } from "../server/store.mjs";
@@ -483,7 +483,8 @@ test("imageRunner enforces style by civ, passes cover reference, and exposes MCP
 
   const westPrompt = buildStyledImagePrompt({ scene: "Joan of Arc before Reims.", civ: "west", kind: "chapter", player: "贞德", hasReference: true });
   assert.ok(westPrompt.includes("European historical oil painting"));
-  assert.ok(westPrompt.includes("REFERENCE CHARACTER CONSISTENCY"));
+  assert.ok(westPrompt.includes("IDENTITY & STYLE LOCK"));
+  assert.ok(!westPrompt.includes("age cues"));
   assert.ok(westPrompt.includes("ZERO text"));
 
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-imgrun-"));
@@ -776,4 +777,82 @@ test("ImageJobManager & MCP altertale_image_start/poll run async without blockin
   await Promise.all([client.close(), server.close()]);
 
   await fs.rm(tmp, { recursive: true, force: true });
+});
+
+test("parseHistoricalYear & computeAgingContext prevent age regression and over-aging across long campaigns", () => {
+  assert.equal(parseHistoricalYear("前139年六月下旬"), -139);
+  assert.equal(parseHistoricalYear("建安二十四年（219年）"), 219);
+  assert.equal(parseHistoricalYear("1429年7月"), 1429);
+
+  // 张骞：?–前114，从前139出发到前126/123/121/114
+  const ch3 = computeAgingContext({
+    kind: "chapter",
+    date: "前126年六月下旬",
+    coverDate: "前139年六月下旬",
+    lifeSpan: "?–前114",
+    player: "张骞",
+  });
+  assert.equal(ch3.yearsElapsed, 13);
+  assert.equal(ch3.age, null);
+  assert.ok(ch3.zhSummary.includes("严禁逆生长回封面无须青年貌"));
+  assert.ok(ch3.enDirective.includes("STRICTLY FORBIDDEN to regress"));
+  assert.ok(ch3.enDirective.includes("DO NOT over-age into a white-haired 65+ elder"));
+
+  const ch4 = computeAgingContext({
+    kind: "chapter",
+    date: "前123年五月下旬",
+    coverDate: "前139年六月下旬",
+    lifeSpan: "?–前114",
+    player: "张骞",
+  });
+  assert.equal(ch4.yearsElapsed, 16);
+  assert.ok(ch4.enDirective.includes("aged +16 years"));
+
+  const ch5 = computeAgingContext({
+    kind: "chapter",
+    date: "前121年七月下旬",
+    coverDate: "前139年六月下旬",
+    lifeSpan: "?–前114",
+    player: "张骞",
+  });
+  assert.equal(ch5.yearsElapsed, 18);
+  assert.ok(ch5.enDirective.includes("aged +18 years"));
+
+  const ch6 = computeAgingContext({
+    kind: "chapter",
+    date: "前114年八月下旬",
+    coverDate: "前139年六月下旬",
+    lifeSpan: "?–前114",
+    player: "张骞",
+    wounds: "积劳病逝",
+    isEnding: true,
+  });
+  assert.equal(ch6.yearsElapsed, 25);
+  assert.ok(ch6.enDirective.includes("salt-and-pepper"));
+  assert.ok(ch6.enDirective.includes("DO NOT over-age into an 80-year-old"));
+
+  // 刘禹锡：772–842
+  const liu = computeAgingContext({
+    kind: "chapter",
+    date: "开成二年（837年）",
+    coverDate: "永贞元年（805年）",
+    lifeSpan: "772–842",
+    player: "刘禹锡",
+  });
+  assert.equal(liu.coverAge, 33);
+  assert.equal(liu.age, 65);
+  assert.equal(liu.yearsElapsed, 32);
+  assert.ok(liu.enDirective.includes("at age 65"));
+
+  const styled = buildStyledImagePrompt({
+    scene: "Zhang Qian kneeling before Emperor Wu.",
+    civ: "cn",
+    kind: "chapter",
+    player: "张骞",
+    hasReference: true,
+    agingDirective: ch4.enDirective,
+  });
+  assert.ok(styled.includes("IDENTITY & STYLE LOCK"));
+  assert.ok(styled.includes("AGE & APPEARANCE CONTINUITY"));
+  assert.ok(!styled.includes("age cues"));
 });

@@ -1482,12 +1482,18 @@ async function generateIllustration(key) {
   try {
     const targetCh = isCover ? (game.chapters.find(x => x.text) || ch || cur) : ch;
     const tst = (targetCh && targetCh.state) || st;
+    const coverDate = (game.chapters && game.chapters[0] && game.chapters[0].state && game.chapters[0].state.date) || "";
+    const lifeMeta = ev.life && AT.life && AT.life.byLife ? AT.life.byLife(ev.life) : null;
     const res = await window.AT_HOST.images.generate({
       kind: isCover ? "cover" : "chapter",
       eraName: ev.name || "",
       player: ev.player || "",
       civ: (ev.life && ev.life.civ) || "",
       date: tst.date || st.date || "",
+      coverDate,
+      lifeSpan: (lifeMeta && lifeMeta.life) || "",
+      wounds: (tst.self && tst.self.wounds) || "",
+      isEnding: Boolean(tst.ending),
       title: isCover ? (ev.name || "") : (ch.title || ""),
       setting: (ev.setting || "") + (E.startOf(game)?.setup ? `\n${E.startOf(game).setup}` : ""),
       text: (targetCh && targetCh.text) || (E.startOf(game)?.setup) || "",

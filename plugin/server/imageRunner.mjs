@@ -105,12 +105,158 @@ export async function compressImageBuffer(buffer, inputMime = "image/png") {
   }
 }
 
+const KNOWN_LIFE_SPANS = {
+  刘备: [161, 223],
+  关羽: [160, 220],
+  诸葛亮: [181, 234],
+};
+
+export function parseHistoricalYear(str) {
+  const s = String(str || "").trim();
+  if (!s) return null;
+  const bce = s.match(/公元前\s*(\d{1,4})|前\s*(\d{1,4})\s*年?|(\d{1,4})\s*BCE?\b/i);
+  if (bce) return -Number(bce[1] || bce[2] || bce[3]);
+  const paren = s.match(/[（(]\s*(\d{1,4})\s*年?\s*[）)]/);
+  if (paren) return Number(paren[1]);
+  const ce = s.match(/公元\s*(\d{1,4})\s*年?|(\d{1,4})\s*年/);
+  if (ce) return Number(ce[1] || ce[2]);
+  const bare = s.match(/^\s*(\d{1,4})\s*$/);
+  if (bare) return Number(bare[1]);
+  return null;
+}
+
+export function parseLifeSpan(lifeSpan = "", player = "") {
+  const raw = String(lifeSpan || "").trim();
+  let birthYear = null;
+  let deathYear = null;
+  if (raw) {
+    const parts = raw.split(/[–—-]/).slice(0, 2);
+    if (parts[0] != null) birthYear = parseHistoricalYear(parts[0]);
+    if (parts[1] != null) deathYear = parseHistoricalYear(parts[1]);
+  }
+  if (birthYear == null && deathYear == null && player && KNOWN_LIFE_SPANS[player]) {
+    [birthYear, deathYear] = KNOWN_LIFE_SPANS[player];
+  }
+  return { birthYear, deathYear };
+}
+
+export function computeAgingContext({
+  kind = "chapter",
+  date = "",
+  coverDate = "",
+  lifeSpan = "",
+  player = "",
+  wounds = "",
+  isEnding = false,
+} = {}) {
+  const name = player || "the protagonist";
+  const currentYear = parseHistoricalYear(date);
+  const coverYear = parseHistoricalYear(coverDate);
+  const { birthYear, deathYear } = parseLifeSpan(lifeSpan, player);
+  const yearsElapsed =
+    currentYear !== null && coverYear !== null && currentYear >= coverYear
+      ? currentYear - coverYear
+      : null;
+  const age =
+    birthYear !== null && currentYear !== null && currentYear >= birthYear
+      ? currentYear - birthYear
+      : null;
+  const coverAge =
+    birthYear !== null && coverYear !== null && coverYear >= birthYear
+      ? coverYear - birthYear
+      : null;
+  const hasFrailCue = Boolean(isEnding) || /(病|逝|亡|卒|重伤|衰|伤残)/.test(String(wounds || ""));
+
+  if (kind === "cover") {
+    if (age !== null) {
+      return {
+        age,
+        coverAge,
+        yearsElapsed: 0,
+        deathYear,
+        zhSummary: `封面时间：${date || "开局"}（主角约 ${age} 岁），请按此时年纪自然刻画，不可显老。`,
+        enDirective: `PROTAGONIST AGE (COVER PORTRAIT): Depict ${name} at approximately age ${age}, matching their historical station at the start of the story.`,
+      };
+    }
+    return {
+      age: null,
+      coverAge: null,
+      yearsElapsed: 0,
+      deathYear,
+      zhSummary: `封面时间：${date || "开局"}，请按开局身份自然刻画主角初始年纪（若初出茅庐当为青年或盛年，切忌过老）。`,
+      enDirective: `PROTAGONIST AGE (COVER PORTRAIT): Depict ${name} at the natural starting age fitting their opening historical role.`,
+    };
+  }
+
+  const ageLabel = age !== null ? `约 ${age} 岁` : "";
+  const spanLabel = yearsElapsed !== null ? `距封面已过 ${yearsElapsed} 年` : "";
+  const timelineTag = [spanLabel, ageLabel].filter(Boolean).join("，") || "同历史时期";
+
+  if (age !== null && age >= 68) {
+    return {
+      age,
+      coverAge,
+      yearsElapsed,
+      deathYear,
+      zhSummary: `时间线：${timelineTag}${hasFrailCue && wounds ? `（状态：${wounds}）` : ""}。已至高龄晚年，须发苍白、面容饱经沧桑，但眉眼骨相须与封面同一人一致。`,
+      enDirective: `AGE & APPEARANCE CONTINUITY: Depict ${name} at advanced age ${age}${hasFrailCue ? " with frail, deeply weathered elderly features" : ""}—white or silver-streaked hair and full grey/white beard (if male), deeply lined face—while preserving the exact bone structure (eyes, nose, brow) of the cover portrait.`,
+    };
+  }
+
+  if ((age !== null && age >= 55) || (yearsElapsed !== null && yearsElapsed >= 20)) {
+    const over65Note = "严禁逆生长回封面青年貌，但也**不要**夸张画成八十岁垂眉雪须的老仙翁，应保留黑发夹半白（鬓角与短须灰白相间）的五十至六十岁积劳中晚年质感。";
+    return {
+      age,
+      coverAge,
+      yearsElapsed,
+      deathYear,
+      zhSummary: `时间线：${timelineTag}${hasFrailCue ? `（${wounds || "晚景/终局"}）` : ""}。主角已步入中晚年（约五十至六十岁），面容清癯风霜、眼角法令纹加深、两鬓及胡须呈灰黑半白；${over65Note}`,
+      enDirective: `AGE & APPEARANCE CONTINUITY: ${age !== null ? `Depict ${name} at age ${age}` : `Depict ${name} aged +${yearsElapsed} years older than the cover portrait`}—mature 50s to early 60s weathered appearance${hasFrailCue ? " with thin, worn, convalescent or late-career fatigue" : ""}, salt-and-pepper hair (dark strands visibly mixed with silver at the temples) and a neatly trimmed greying beard/moustache (if male). STRICTLY FORBIDDEN to revert to the smooth youthful face of the cover, and DO NOT over-age into an 80-year-old snow-white-bearded patriarch.`,
+    };
+  }
+
+  if ((age !== null && age >= 38) || (yearsElapsed !== null && yearsElapsed >= 10)) {
+    return {
+      age,
+      coverAge,
+      yearsElapsed,
+      deathYear,
+      zhSummary: `时间线：${timelineTag}。主角已历十余年风霜、步入壮年后期至中年（肤色晒深、眉眼添岁月刻痕、神情沉毅，男性应蓄整齐深色短须并仅在两鬓略见少许银丝），**严禁逆生长回封面无须青年貌，也严禁提前画成六七十岁满头白发老翁**。`,
+      enDirective: `AGE & APPEARANCE CONTINUITY: ${age !== null ? `Depict ${name} at age ${age}` : `Depict ${name} noticeably aged +${yearsElapsed} years older than the cover portrait`}—weathered prime-to-middle-aged face (late 30s to 40s), sun-tanned skin, firmer jawlines, subtle crow's-feet, and dark well-trimmed beard/moustache (if male, with at most faint silver at the temples). STRICTLY FORBIDDEN to regress to the smooth youthful face from the cover portrait, and DO NOT over-age into a white-haired 65+ elder.`,
+    };
+  }
+
+  if (yearsElapsed !== null && yearsElapsed >= 4) {
+    return {
+      age,
+      coverAge,
+      yearsElapsed,
+      deathYear,
+      zhSummary: `时间线：${timelineTag}。在封面同一张脸上自然增长数年（眉眼更显沉稳、男性可微蓄短须或青茬），仍值盛年勿画老态；同时须采用**全新构图与动作**，不得照搬封面站姿。`,
+      enDirective: `AGE & APPEARANCE CONTINUITY: ${age !== null ? `Depict ${name} at age ${age}` : `Depict ${name} visibly +${yearsElapsed} years older than the cover portrait`}—slightly more mature, seasoned expression and subtle fine lines, still vigorous prime adulthood; compose a fresh pose and camera angle rather than copying the cover.`,
+    };
+  }
+
+  return {
+    age,
+    coverAge,
+    yearsElapsed,
+    deathYear,
+    zhSummary: `时间线：${timelineTag}。年纪与封面时期相近，保持对应青壮年貌的同时，必须设计**全新的场景构图、视角与人物姿态**，严禁复制封面站姿。`,
+    enDirective: `AGE & APPEARANCE CONTINUITY: Same historical stage as the cover (${age !== null ? `age ${age}` : "similar age"}); keep facial bone structure and age stage consistent while using a completely fresh pose, action, and composition (do not copy the cover standing pose).`,
+  };
+}
+
 export function buildSceneExtractorPrompt({
   kind = "chapter",
   eraName = "",
   player = "",
   civ = "",
   date = "",
+  coverDate = "",
+  lifeSpan = "",
+  wounds = "",
+  isEnding = false,
   title = "",
   setting = "",
   text = "",
@@ -120,20 +266,22 @@ export function buildSceneExtractorPrompt({
   const cleanTitle = String(title || "").replace(/^第[一二三四五六七八九十百零〇\d]+[回章][\s　]*/, "").trim();
   const excerpt = String(text || "").replace(/\s+/g, " ").trim().slice(0, 1400);
   const bg = String(setting || "").replace(/\s+/g, " ").trim().slice(0, 450);
+  const aging = computeAgingContext({ kind, date, coverDate, lifeSpan, player, wounds, isEnding });
 
   return `你是一位精通历史视觉美术指导的编辑。请把下面的历史交互小说片段提炼为适合画成「无任何文字插画」的场景描述。
 
 时代与故事：《${eraName}》
 主角：${player || "主角"}${selfTitle ? `（此时身份：${selfTitle}）` : ""}
 文明体系：${civ === "west" ? "西方历史（严格遵循当时当地服饰、建筑与器物，严禁东亚元素）" : "中国古代历史（严格遵循当朝服饰、建筑与器物）"}
-时间：${date || "（见文）"}
-${isCover ? "任务：绘制全书「卷首封面定妆照」，需要清晰展现主角面部轮廓、年代装束与所处时代氛围，作为全书人物一致性的视觉基准。" : `本回标题：${cleanTitle || "本回"}\n任务：从下面正文中挑出最具戏剧张力的「唯一一个瞬间」，写出镜头构图与主角/人物、服饰、动作、光影和建筑环境。`}
+时间：${date || "（见文）"}${coverDate && !isCover ? `（封面开局时间：${coverDate}）` : ""}
+年龄与连续性要求：${aging.zhSummary}
+${isCover ? "任务：绘制全书「卷首封面定妆照」，需要清晰展现主角面部轮廓、年代装束与所处时代氛围，作为全书人物骨相一致性的视觉基准。" : `本回标题：${cleanTitle || "本回"}\n任务：从下面正文中挑出最具戏剧张力的「唯一一个瞬间」，写出全新镜头构图（近/中/远景变化）、主角与人物动作、服饰、光影和建筑环境，**不得照搬封面站姿**。`}
 ${bg ? `背景设定：${bg}` : ""}
 ${excerpt ? `正文节选：${excerpt}` : ""}
 
 要求：
 1. caption：一句凝练的中文图注（8 到 16 字，不带句号与引号）。
-2. scene：80 到 130 个英文单词的纯画面视觉描述（Subject, Period clothing, Pose/Action, Setting/Architecture, Lighting & Atmosphere, Composition）。如果是单回插图且未省略主角，请包含主角在场，以便对齐封面定妆照。
+2. scene：85 到 140 个英文单词的纯画面视觉描述（Subject with exact age/beard/hairline cues matching the timeline above, Period clothing, Pose/Action, Setting/Architecture, Lighting & Atmosphere, Composition）。如果是单回插图且未省略主角，务必明确写清主角此时在英文里的外貌年龄感（如 whether clean-shaven youth, weathered 40s with short dark beard, or salt-and-pepper 50s）。
 3. 严禁要求画面中出现任何文字、书法题字、印章、气泡、标题或现代物品（explicitly forbid any text, letters, calligraphy, red seals, or watermarks）。
 
 只输出一个 JSON 对象，不要代码块标记或其他文字：
@@ -169,18 +317,19 @@ export function buildFallbackSceneBrief({ kind, eraName, player, civ, date, titl
   return { caption, scene };
 }
 
-export function buildStyledImagePrompt({ scene, civ = "", kind = "chapter", player = "", hasReference = false }) {
+export function buildStyledImagePrompt({ scene, civ = "", kind = "chapter", player = "", hasReference = false, agingDirective = "" }) {
   const refDirective = hasReference
-    ? `REFERENCE CHARACTER CONSISTENCY: Keep the exact same facial features, age cues, hairstyle, and overall art direction as ${player || "the main character"} in the attached reference image, while naturally adapting clothing and environment to the current moment.\n`
+    ? `IDENTITY & STYLE LOCK: Keep the same facial bone structure (eye shape, nose bridge, brow, jawline) and overall brushwork style as ${player || "the main character"} in the attached reference image, while strictly inventing a NEW pose, attire, and composition—DO NOT copy the youthfulness, smoothness, or standing pose of the reference if the current timeline ages them.\n`
     : "";
+  const ageBlock = agingDirective ? `${agingDirective}\n` : "";
 
   if (civ === "west") {
-    return `${refDirective}Style & Medium: Museum-grade classical European historical oil painting blended with subtle copperplate engraving linework and warm aged-parchment lighting. Rich chiaroscuro, muted earth tones, lapis blue, crimson, and burnished bronze palette. Strict historical authenticity for architecture, clothing, and props—strictly NO East Asian motifs, NO Chinese scrolls, seals, or armor.
+    return `${refDirective}${ageBlock}Style & Medium: Museum-grade classical European historical oil painting blended with subtle copperplate engraving linework and warm aged-parchment lighting. Rich chiaroscuro, muted earth tones, lapis blue, crimson, and burnished bronze palette. Strict historical authenticity for architecture, clothing, and props—strictly NO East Asian motifs, NO Chinese scrolls, seals, or armor.
 Hard Constraint: ZERO text, ZERO letters, ZERO Latin words, ZERO borders, ZERO signatures, ZERO watermarks anywhere in the image.
 ${kind === "cover" ? "Framing: Heroic 16:9 medium-wide environmental portrait showing face clearly and period costume in rich atmospheric depth.\n" : ""}Scene: ${scene}`;
   }
 
-  return `${refDirective}Style & Medium: Classical Chinese gongbi (fine-line brushwork) with light ink-and-mineral pigments on warm aged Xuan paper, reminiscent of Ming-Qing woodblock illustrated historical editions. Restraint with elegant negative space; mineral indigo, cinnabar vermilion, ochre, and pine-soot ink palette. Strictly dynasty-accurate robes, headgear, and wooden/stone architecture; NO modern objects.
+  return `${refDirective}${ageBlock}Style & Medium: Classical Chinese gongbi (fine-line brushwork) with light ink-and-mineral pigments on warm aged Xuan paper, reminiscent of Ming-Qing woodblock illustrated historical editions. Restraint with elegant negative space; mineral indigo, cinnabar vermilion, ochre, and pine-soot ink palette. Strictly dynasty-accurate robes, headgear, and wooden/stone architecture; NO modern objects.
 Hard Constraint: ZERO text, ZERO Chinese characters, ZERO red seals, ZERO stamps, ZERO calligraphy captions, ZERO watermarks anywhere in the image.
 ${kind === "cover" ? "Framing: Refined 16:9 medium-wide historical portrait capturing clear facial features, scholarly or martial bearing, and period setting.\n" : ""}Scene: ${scene}`;
 }
@@ -635,6 +784,10 @@ export async function generateAlterTaleImage({
   player = "",
   civ = "",
   date = "",
+  coverDate = "",
+  lifeSpan = "",
+  wounds = "",
+  isEnding = false,
   title = "",
   setting = "",
   text = "",
@@ -670,7 +823,22 @@ export async function generateAlterTaleImage({
 
   const t0 = Date.now();
   reportStage("正在提炼画面");
-  const extractPrompt = buildSceneExtractorPrompt({ kind, eraName, player, civ, date, title, setting, text, selfTitle });
+  const aging = computeAgingContext({ kind, date, coverDate, lifeSpan, player, wounds, isEnding });
+  const extractPrompt = buildSceneExtractorPrompt({
+    kind,
+    eraName,
+    player,
+    civ,
+    date,
+    coverDate,
+    lifeSpan,
+    wounds,
+    isEnding,
+    title,
+    setting,
+    text,
+    selfTitle,
+  });
   let brief = null;
   const cfg = store?.getAgyConfigSync?.() || {};
   const quickModel = pickModelForTier(cfg, "quick");
@@ -702,6 +870,7 @@ export async function generateAlterTaleImage({
     kind,
     player,
     hasReference: Boolean(refImg?.buffer),
+    agingDirective: aging.enDirective,
   });
 
   const imageName = `altertale_${kind === "cover" ? "cover" : "ch"}_${Date.now().toString(36)}`;
