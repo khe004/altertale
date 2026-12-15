@@ -2,7 +2,7 @@
 // 认人：维基数据按名字（西方用原名）取候选，再加维基百科「名字 + 朝代」全文搜索的前几条；
 // 逐个比生卒年、是否为人、条目说明里有没有所在朝代，分数最高且领先的才算；对不上就记「无条目」，绝不挪用同名者。
 // 正文：华夏取中文维基，短于两千字再补英文；西方取英文维基。去掉参考文献、流行文化、小说戏曲等节，截到一万二千字。
-// 用法：node tools/bios/fetch.mjs [--pilot | --ids h0001,w0002 | --names 田丰,杨业 | --all] [--force]
+// 用法：node tools/bios/fetch.mjs [--pilot | --ids h0001,w0002 | --names 田丰,杨业 | --all] [--force | --retry-none]
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { WORK, loadRoster, lifeYears, readJSON, writeJSON, PILOT } from './lib.mjs';
@@ -91,22 +91,30 @@ function score(p, ent, rank) {
   if (!isHuman(ent)) return { s: -1, why: ['不是人物'] };
   const site = p.civ === 'west' ? (ent.sitelinks.enwiki || ent.sitelinks.zhwiki) : ent.sitelinks.zhwiki;
   if (!site) return { s: -1, why: ['没有对应语种的维基条目'] };
-  if (hb != null && by != null && Math.abs(hb - by) > tol(p.life, 0, wdTime(ent, 'P569'))) return { s: -1, why: [`生年 ${by} 对不上 ${hb}`] };
-  if (hd != null && dy != null && Math.abs(hd - dy) > tol(p.life, 1, wdTime(ent, 'P570'))) return { s: -1, why: [`卒年 ${dy} 对不上 ${hd}`] };
-  if (by != null && by > ev0) return { s: -1, why: [`生于 ${by}，晚于他的第一件事 ${ev0}`] };
-  if (dy != null && dy < ev1 - 1) return { s: -1, why: [`卒于 ${dy}，早于他的最后一件事 ${ev1}`] };
-  let s = 0;
-  if (hb != null && by != null) { s += 3; why.push('生年相符'); }
-  if (hd != null && dy != null) { s += 3; why.push('卒年相符'); }
-  if (!why.length && (by != null || dy != null)) { s += 1; why.push('在世期间相符'); }
   // 名字：维基数据各中文标签、条目标题（去掉括注）都算；繁体条目名靠搜索排名补
   const names = [...Object.entries(ent.labels || {}).filter(([k]) => k.startsWith('zh') || k === 'en').map(([, v]) => v.value),
     ...Object.values(ent.sitelinks || {}).map(l => l.title.replace(/\s*[(（].*[)）]\s*$/, ''))];
-  if (names.includes(p.name) || (p.zi && names.includes(p.zi))) { s += 1; why.push('名字相同'); }
-  if (rank && rank.get(ent.id) === 0) { s += 1; why.push('搜索第一'); }
+  const same = names.includes(p.name) || (p.zi && names.includes(p.zi)), first = !!rank && rank.get(ent.id) === 0;
+  // 先秦等公元前的人，维基数据的生卒多是估的：容差放宽到八年，「生于第一件事之后」「卒于最后一件事之前」放宽十年
+  const bce = ev0 < 0, slack = bce ? 10 : 0, tb = bce ? 8 : tol(p.life, 0, wdTime(ent, 'P569')), td = bce ? 8 : tol(p.life, 1, wdTime(ent, 'P570'));
+  const clash = hb != null && by != null && Math.abs(hb - by) > tb ? `生年 ${by} 对不上 ${hb}`
+    : hd != null && dy != null && Math.abs(hd - dy) > td ? `卒年 ${dy} 对不上 ${hd}`
+    : by != null && by > ev0 + slack ? `生于 ${by}，晚于他的第一件事 ${ev0}`
+    : dy != null && dy < ev1 - 1 - slack ? `卒于 ${dy}，早于他的最后一件事 ${ev1}` : null;
+  // 生卒对不上一律剔除；唯一例外：名字完全相同且是「名字 + 朝代」搜索第一条，只记下出入，不加生卒分（最后还要模型再判一次是不是此人）
+  if (clash && !(same && first)) return { s: -1, why: [clash] };
+  let s = 0;
+  if (clash) why.push(`生卒有出入（${clash}）`);
+  else {
+    if (hb != null && by != null) { s += 3; why.push('生年相符'); }
+    if (hd != null && dy != null) { s += 3; why.push('卒年相符'); }
+    if (!why.length && (by != null || dy != null)) { s += 1; why.push('在世期间相符'); }
+  }
+  if (same) { s += 1; why.push('名字相同'); }
+  if (first) { s += 1; why.push('搜索第一'); }
   const desc = Object.values(ent.descriptions || {}).map(d => d.value).join(' ');
   if (p.era.some(e => desc.includes(e))) { s += 1; why.push('说明里有朝代'); }
-  return { s, why, by, dy };
+  return { s, why, by, dy, same, first, clash: !!clash };
 }
 
 const DROP = /参考|注释|脚注|註釋|參考|外部链接|外部連結|相关条目|相關條目|延伸阅读|延伸閱讀|参见|參見|影视|影視|流行文化|文学形象|文學形象|艺术形象|藝術形象|演义|演義|小说|小說|戏曲|戲曲|游戏|遊戲|^References|^Notes|^External links|^See also|^Further reading|^Bibliography|^Sources|popular culture|^Citations|in fiction|^Footnotes/i;
@@ -127,7 +135,8 @@ let ok = 0, none = 0, i = 0;
 for (const p of pick) {
   i++;
   const f = join(WORK, 'fetch', p.id + '.json');
-  if (!force && existsSync(f)) { const c = readJSON(f); c.src.length ? ok++ : none++; continue; }
+  // 已抓过的跳过；--retry-none 时无条目的重抓（认人规则改了以后用）
+  if (!force && existsSync(f)) { const c = readJSON(f); if (c.src.length || !args.includes('--retry-none')) { c.src.length ? ok++ : none++; continue; } }
   try {
     const rank = new Map(), ents = await candidates(p, rank);
     const scored = ents.map(e => ({ e, ...score(p, e, rank) })).filter(x => x.s >= 0).sort((a, b) => b.s - a.s);
@@ -137,6 +146,8 @@ for (const p of pick) {
     if (!top) reason = '没有相符的候选';
     else if (second && second.s === top.s) reason = `前两名同分（${top.e.id}、${second.e.id}），不取`;
     else if (top.s >= 3 || (top.s >= 2 && scored.length === 1)) pickd = top;
+    // 名字相同且搜索第一、别的候选都不同名：即使分数不够（如生卒有出入）也取
+    else if (top.same && top.first && !scored.slice(1).some(x => x.same)) pickd = top;
     else reason = `分数太低（${top.s}）`;
     const src = [];
     if (pickd) {
