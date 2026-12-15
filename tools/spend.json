@@ -396,6 +396,24 @@
    "args": "--life 伽利略 --starts life --strategies canon --turns 2 --narrate 2",
    "calls": 6,
    "usd": 0.5253
+  },
+  {
+   "date": "2026-12-15 20:11",
+   "args": "bios condense --exec \"/Users/kaihe/claude/altertale-bios/agy-stdin.sh\" 1 人（本机命令行，不计 API 费用）",
+   "calls": 1,
+   "usd": 0
+  },
+  {
+   "date": "2026-12-15 20:21",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh claude-sonnet-5-5-medium\" 20 人（本机命令行，不计 API 费用）",
+   "calls": 20,
+   "usd": 0
+  },
+  {
+   "date": "2026-12-15 20:21",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh claude-sonnet-5-5-medium\" 3 人（本机命令行，不计 API 费用）",
+   "calls": 3,
+   "usd": 0
   }
  ]
 }
