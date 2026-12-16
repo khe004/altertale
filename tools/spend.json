@@ -444,6 +444,18 @@
    "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 352 人（本机命令行，不计 API 费用）",
    "calls": 352,
    "usd": 0
+  },
+  {
+   "date": "2026-12-15 23:27",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 27 人（本机命令行，不计 API 费用）",
+   "calls": 27,
+   "usd": 0
+  },
+  {
+   "date": "2026-12-16 02:56",
+   "args": "bios condense --exec \"~/claude/altertale-bios/agy-stdin.sh gemini-4-hydrogen-medium\" 821 人（本机命令行，不计 API 费用）",
+   "calls": 821,
+   "usd": 0
   }
  ]
 }
