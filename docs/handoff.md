@@ -21,7 +21,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
   Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   Claude-Session: <当前会话链接>
   ```
-- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 129，西方人物全面上线、与华夏混抽；Version 128 西方人物地图有底图；Version 127 随机一生加西方十二人，西方史传笔调；Version 126 史料稀少的人正式上线），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
+- 网页是单页 Artifact：https://claude.ai/artifact/7JHSKrEPrL8BpSvMWpN56A （当前 Version 130，亲历超过 20 件的大人物编纂时只挑要事；Version 129 西方人物全面上线、与华夏混抽；Version 128 西方人物地图有底图；Version 127 随机一生加西方十二人，西方史传笔调；Version 126 史料稀少的人正式上线），capabilities 为 `sample`、`downloads`、`db`、`user`（Version 112 起；重发时省略即沿用，不要漏掉 db/user，否则书架退回本机存储）。
 - 发布：`file_path` = `web/index.html`，`url` 填上面的链接，`files` 映射：
   `data/characters.js`、`data/background.js`、`data/eras/ruchuan.js`、`data/eras/hanzhong.js`、`data/eras/jingzhou.js`、`data/eras/fujingzhou.js`、`data/eras/beifa.js`、`data/eras/yiling.js`、`data/eras/dongxi.js`、`data/eras/kongming.js`、`data/eras/nanzheng.js`、`data/eras/qishan.js`、`data/eras/zaichu.js`、`data/eras/wuzhang.js`、`data/eras/guanzhong.js`、`data/eras/qianli.js`、`engine.js` → 对应的 `web/...` 文件。
   新对话第一次发布会被拒（"没读过已发布内容"）：先用 Artifact `read` + `path` 读回被点名的文件，确认与上一个提交一致后再发。
@@ -58,6 +58,7 @@ AlterTale · 天命未定（原名异章）：以《三国演义》（毛宗岗�
 - 已知：舆图事件的 `who` 也挂「被提及」的人（如张九龄挂在孟浩然、王维的诗事上），编纂时要分出「此人主导／被卷入／只是提及」。
 
 - 换个视角（Version 113 起）：随机一生终局列出与此人同历大事、自己也在池里的人（`AT.life.related`，按同历件数），点「以此人开局」回到开局页摆出此人。
+- 大人物（Version 130）：亲历超过 `L.BIG = 20` 件的约 60 人（汉武帝 54、朱元璋 92），编纂时每件只摘约 110 字、人物栏至多五人；模型至多挑 `L.KEY = 18` 件要事写 canon，节点落在最能改命的岔口、一个节点一件大决断，其余事列进所在节点的 fulfills 一笔带过（buildEra 给没写 canon 的事默认前提）。回数仍按节点数，不加回合。20 件以内的人提示逐字不变。
 - 史料稀少（Version 111 试点，Version 126 正式上线）：亲历 2～4 件的 1520 人仍放在 `web/data/lives/pilot.js`（约 400 KB，随 index.js 一同载入）。「不限大小」时与主池一起抽，按 `THIN_WEIGHT = 0.15` 折算，约三成抽到他们（Kai 定）；选「史料稀少」只抽这些人，选小人物/大人物不含他们。编纂时 `M.thin`：背景窗口放宽到生卒、同僚参与的大事优先、地点补到八处（只取行迹 400 公里内）；提示词允许演绎，演绎节点 `invented: true`（模型写「演绎·」前缀或不挂史实编号），原著轨上标「演绎」。样本：`tools/fixtures/lives/life-{鲁肃,杨业,芝麻李}-compile.json`。数据仍分两个文件，导入规则不变。
 - 身份（Version 109 起）：抽签池每人第 10 列为身份（0 臣将文士、1 君主、2 后妃），名单手写在 `tools/import-huaxia.mjs` 的 RULERS、CONSORTS。池里君主约四成，不限身份时君主按 0.35 折算权重，抽中约两成。名单同时覆盖试点池（2026-12-08 补全：漏标的李诵等君主、后妃已补，试点池此前全为 0）；导入时打印「名单里两池都没有的」，新增人物后按此核对。
 - 地图底图（Version 108 起）：`web/data/lives/geo.js` 是华夏舆图 basemaps/china 的今地级区拼块（拓扑简化，约 380 KB，进游戏才载入）、河流、湖泊；分卷包的 `terr` 是该卷各拼块归哪个种子点、种子点随时间归哪方。`AT.life.basemap(era, 公历年)` 画海陆、当时疆域（按当回日期）、海岸、疆界、河湖；投影存在 `era.proj`，早先存档按地点坐标反推。
