@@ -13,6 +13,59 @@ function cloneGame(g) {
   return g ? JSON.parse(JSON.stringify(g)) : null;
 }
 
+export function isSamePlaythrough(a, b) {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (!a.era || a.era !== b.era) return false;
+  if ((a.start || "") !== (b.start || "")) return false;
+  if (a.storyId && b.storyId && a.storyId !== b.storyId) return false;
+  const t0a = a.chapters?.[0]?.title;
+  const t0b = b.chapters?.[0]?.title;
+  if (t0a && t0b && t0a !== t0b) return false;
+  return true;
+}
+
+export function syncIllustrationFields(targetGame, sourceGame, { authoritative = false } = {}) {
+  if (!isSamePlaythrough(targetGame, sourceGame)) return false;
+  let changed = false;
+
+  if (sourceGame.coverImageId) {
+    if (
+      targetGame.coverImageId !== sourceGame.coverImageId ||
+      (targetGame.coverCaption || "") !== (sourceGame.coverCaption || "")
+    ) {
+      targetGame.coverImageId = sourceGame.coverImageId;
+      targetGame.coverCaption = sourceGame.coverCaption || "";
+      changed = true;
+    }
+  } else if (authoritative && (targetGame.coverImageId || targetGame.coverCaption)) {
+    delete targetGame.coverImageId;
+    delete targetGame.coverCaption;
+    changed = true;
+  }
+
+  const tgtChs = Array.isArray(targetGame.chapters) ? targetGame.chapters : [];
+  const srcChs = Array.isArray(sourceGame.chapters) ? sourceGame.chapters : [];
+  const count = Math.min(tgtChs.length, srcChs.length);
+  for (let i = 0; i < count; i += 1) {
+    const tc = tgtChs[i];
+    const sc = srcChs[i];
+    if (!tc || !sc) continue;
+    if (sc.imageId) {
+      if (tc.imageId !== sc.imageId || (tc.imageCaption || "") !== (sc.imageCaption || "")) {
+        tc.imageId = sc.imageId;
+        tc.imageCaption = sc.imageCaption || "";
+        changed = true;
+      }
+    } else if (authoritative && (tc.imageId || tc.imageCaption)) {
+      delete tc.imageId;
+      delete tc.imageCaption;
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
 export class AlterTaleTurnManager {
   constructor({ store, repoRoot, runPromptFn = runAgyPrompt, shelfBackup = null } = {}) {
     this.store = store;
@@ -79,7 +132,24 @@ export class AlterTaleTurnManager {
 
   async persistGame(game) {
     if (!game) return;
+    const disk = await this.store.getKv(GAME_STORE).catch(() => null);
+    if (isSamePlaythrough(game, disk)) {
+      syncIllustrationFields(game, disk, { authoritative: false });
+    }
     await this.store.setKv(GAME_STORE, cloneGame(game));
+  }
+
+  async syncActiveIllustrations(clientGame) {
+    const task = this.activeTask;
+    if (!task || task.done || !isSamePlaythrough(task.game, clientGame)) {
+      return false;
+    }
+    const changed = syncIllustrationFields(task.game, clientGame, { authoritative: true });
+    if (changed) {
+      task.gameVersion += 1;
+    }
+    await this.store.setKv(GAME_STORE, cloneGame(task.game));
+    return true;
   }
 
   async recordUsage(game, role, chapter, prompt, res, t0) {
@@ -446,6 +516,9 @@ export class AlterTaleTurnManager {
     let game = cloneGame(gameSnapshot) || persisted;
     if (kind !== "compileLife") {
       if (!game) throw new Error("没有可继续的存档");
+      if (gameSnapshot && persisted && isSamePlaythrough(game, persisted)) {
+        syncIllustrationFields(game, persisted, { authoritative: false });
+      }
       if (game.lifeEra && !this.env.AT.eras[game.era]) {
         this.env.L.register(game.lifeEra);
       }

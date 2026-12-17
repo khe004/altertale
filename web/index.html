@@ -1094,6 +1094,7 @@ async function attachHostTurn(taskInfo) {
       if (typeof poll.gameVersion === "number") gameVersion = poll.gameVersion;
       if (poll.game) {
         if (poll.game.lifeEra && !AT.eras[poll.game.era]) AT.life.register(poll.game.lifeEra);
+        preserveLocalImages(game, poll.game);
         game = poll.game;
         if (window.AT_HOST.kvSetLocal) window.AT_HOST.kvSetLocal(STORE_KEY, game);
       }
@@ -1422,7 +1423,35 @@ function errorCopy(e) {
 /* ───────── 配图（插件宿主按需绘墨，不阻塞推演） ───────── */
 
 const hasImageHost = () => !!(window.AT_HOST && window.AT_HOST.images);
-const imageBusy = new Set(), imageCache = new Map(), imageLoading = new Set(), imageErr = new Map(), imageStage = new Map();
+const imageBusy = new Set(), imageCache = new Map(), imageLoading = new Set(), imageErr = new Map(), imageStage = new Map(), imageDeletedIds = new Set();
+
+function preserveLocalImages(prevGame, nextGame) {
+  if (!prevGame || !nextGame) return;
+  if (prevGame.era !== nextGame.era || (prevGame.start || "") !== (nextGame.start || "")) return;
+  const t0Prev = prevGame.chapters && prevGame.chapters[0] && prevGame.chapters[0].title;
+  const t0Next = nextGame.chapters && nextGame.chapters[0] && nextGame.chapters[0].title;
+  if (t0Prev && t0Next && t0Prev !== t0Next) return;
+  if (nextGame.coverImageId && imageDeletedIds.has(nextGame.coverImageId)) {
+    delete nextGame.coverImageId;
+    delete nextGame.coverCaption;
+  } else if (prevGame.coverImageId && !nextGame.coverImageId && !imageDeletedIds.has(prevGame.coverImageId)) {
+    nextGame.coverImageId = prevGame.coverImageId;
+    nextGame.coverCaption = prevGame.coverCaption || "";
+  }
+  const pChs = Array.isArray(prevGame.chapters) ? prevGame.chapters : [];
+  const nChs = Array.isArray(nextGame.chapters) ? nextGame.chapters : [];
+  for (let i = 0; i < Math.min(pChs.length, nChs.length); i++) {
+    const pc = pChs[i], nc = nChs[i];
+    if (!pc || !nc) continue;
+    if (nc.imageId && imageDeletedIds.has(nc.imageId)) {
+      delete nc.imageId;
+      delete nc.imageCaption;
+    } else if (pc.imageId && !nc.imageId && !imageDeletedIds.has(pc.imageId)) {
+      nc.imageId = pc.imageId;
+      nc.imageCaption = pc.imageCaption || "";
+    }
+  }
+}
 
 function renderFigure(imgId, caption, { key, canEdit = false, isCover = false } = {}) {
   const err = imageErr.get(key);
@@ -1545,6 +1574,7 @@ async function deleteIllustration(key) {
   }
   imageErr.delete(key);
   if (oldId) {
+    imageDeletedIds.add(oldId);
     imageCache.delete(oldId);
     window.AT_HOST.images.delete(oldId).catch(() => {});
   }

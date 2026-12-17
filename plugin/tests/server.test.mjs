@@ -19,7 +19,7 @@ import { buildStyledImagePrompt, computeAgingContext, generateAlterTaleImage, Im
 import { loadLifeData } from "../server/lifeDataLoader.mjs";
 import { AlterTaleShelfBackup } from "../server/shelfBackup.mjs";
 import { AlterTaleStore } from "../server/store.mjs";
-import { AlterTaleTurnManager } from "../server/turnRunner.mjs";
+import { AlterTaleTurnManager, isSamePlaythrough } from "../server/turnRunner.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
@@ -855,4 +855,109 @@ test("parseHistoricalYear & computeAgingContext prevent age regression and over-
   assert.ok(styled.includes("IDENTITY & STYLE LOCK"));
   assert.ok(styled.includes("AGE & APPEARANCE CONTINUITY"));
   assert.ok(!styled.includes("age cues"));
+});
+
+test("AlterTaleTurnManager preserves concurrent cover and chapter illustrations across background decide+narrate", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "altertale-turn-img-"));
+  const store = new AlterTaleStore(tmp);
+  await store.ensureInitialized();
+
+  const simJson = JSON.stringify({
+    date: "建安二十四年八月",
+    chronicle: "关羽进逼襄樊，曹仁退保樊城",
+    assessment: "襄樊战局初开，东吴尚无异动。",
+    events: [{ date: "八月上旬", who: "关羽", where: "樊城", what: "进军樊城外围", why: "乘胜北伐", result: "曹仁闭城固守", known: true }],
+    intel: [],
+    hidden: [],
+    foreshadow: [],
+    plans: [],
+    canon: {},
+    places: { 江陵: "刘", 襄阳: "曹", 樊城: "曹" },
+    gauges: { 士气: 75, 荆州防务: 68, 北伐声势: 72, 孙刘盟谊: 52, 粮草: 70, 天年: 68 },
+    figures: [{ name: "关羽", where: "樊城", note: "围城" }],
+    forces: [],
+    orders: [],
+    delivered: [],
+    autonomous: [],
+    counsel: [],
+    choices: [
+      { label: "传令关羽稳扎稳打", plan: "稳守兼顾", detail: "兼顾根本", by: "诸葛亮" },
+      { label: "静观其变", plan: "暂不调兵", detail: "留待下回", by: "" },
+    ],
+  });
+
+  let releaseSim;
+  const simStarted = new Promise((res) => {
+    const origResolve = res;
+    releaseSim = origResolve;
+  });
+  let markSimEntered;
+  const enteredSim = new Promise((res) => {
+    markSimEntered = res;
+  });
+
+  const mgr = new AlterTaleTurnManager({
+    store,
+    repoRoot: REPO_ROOT,
+    runPromptFn: async ({ prompt }) => {
+      if (prompt.includes("只输出一个 JSON") && prompt.includes("choices")) {
+        markSimEntered();
+        await simStarted;
+        return { text: simJson, model: "gemini-4-neon-medium", tier: "default", inTok: 50, outTok: 100 };
+      }
+      return {
+        text: "TITLE: 水涨襄江云长围樊\n\n关羽率大军围困樊城，曹仁闭门坚守，连日秋雨渐急。",
+        model: "gemini-4-neon-medium",
+        tier: "default",
+        inTok: 60,
+        outTok: 50,
+      };
+    },
+  });
+
+  const initGame = mgr.env.E.newGame("jingzhou", "canon");
+  const choice = initGame.chapters[0].state.choices[0];
+  const preset = mgr.env.E.choiceRoutes(initGame, choice);
+
+  const started = await mgr.startTask({
+    kind: "decide",
+    gameSnapshot: initGame,
+    decision: `${choice.label}：${choice.plan}`,
+    preset,
+  });
+  await enteredSim;
+
+  // 回合推演期间，前端在旧 1 回快照上异步生成了封面与第 1 回插图并保存
+  const clientSnap = JSON.parse(JSON.stringify(initGame));
+  clientSnap.coverImageId = "img-concurrent-cover";
+  clientSnap.coverCaption = "襄阳城下备战";
+  clientSnap.chapters[0].imageId = "img-concurrent-ch1";
+  clientSnap.chapters[0].imageCaption = "江陵点兵出师";
+  const merged = await mgr.syncActiveIllustrations(clientSnap);
+  assert.equal(merged, true);
+
+  // 不同时代/新开局不会错合并到当前任务
+  const otherGame = mgr.env.E.newGame("hanzhong", "canon");
+  otherGame.coverImageId = "img-other-era";
+  assert.equal(isSamePlaythrough(initGame, otherGame), false);
+  assert.equal(await mgr.syncActiveIllustrations(otherGame), false);
+
+  releaseSim();
+  let finalPoll = await mgr.pollTask(started.taskId, started.seq, 2000, 0);
+  while (!finalPoll.done) {
+    finalPoll = await mgr.pollTask(started.taskId, finalPoll.seq, 2000, finalPoll.gameVersion || 0);
+  }
+  assert.equal(finalPoll.status, "done");
+  assert.equal(finalPoll.game.chapters.length, 2);
+  assert.ok(finalPoll.game.chapters[1].text.includes("关羽率大军围困樊城"));
+  assert.equal(finalPoll.game.coverImageId, "img-concurrent-cover");
+  assert.equal(finalPoll.game.coverCaption, "襄阳城下备战");
+  assert.equal(finalPoll.game.chapters[0].imageId, "img-concurrent-ch1");
+
+  const persisted = await store.getKv("altertale-jingzhou-v1");
+  assert.equal(persisted.chapters.length, 2);
+  assert.equal(persisted.coverImageId, "img-concurrent-cover");
+  assert.equal(persisted.chapters[0].imageId, "img-concurrent-ch1");
+
+  await fs.rm(tmp, { recursive: true, force: true });
 });

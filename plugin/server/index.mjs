@@ -230,6 +230,12 @@ export async function createAlterTaleServer({ dataDir, repoRoot, htmlPath, shelf
       _meta: APP_ONLY,
     },
     async ({ key, value }) => {
+      if (key === "altertale-jingzhou-v1" && value && typeof value === "object") {
+        const merged = await turnManager.syncActiveIllustrations(value);
+        if (merged) {
+          return jsonResult({ ok: true, mergedIntoActiveTask: true });
+        }
+      }
       await store.setKv(key, value);
       if (key === "altertale-agy-config") {
         const agyConfig = await store.getAgyConfig();
