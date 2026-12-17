@@ -448,6 +448,7 @@ details.rd-order[open] summary { margin-bottom: 0.3rem; }
 <script src="engine.js"></script>
 <script src="data/lives/index.js"></script>
 <script src="data/lives/pilot.js"></script>
+<script src="data/lives/west/index.js"></script>
 <script src="life.js"></script>
 <script src="shelf.js"></script>
 <script>
@@ -1458,7 +1459,7 @@ const PULL_NOTE = {
   "": "收束默认：改了路，史书里的大关节仍会按新局面变形找上门，挡不挡得住看你的作为。",
   tight: "收束紧：史书大势很重，一次抉择改不了命，要一连几回下足功夫。",
 };
-const lifePick = { era: "", size: "", role: "", pull: "", who: null, loading: false, error: "", compiling: false };
+const lifePick = { civ: "", era: "", size: "", role: "", pull: "", who: null, loading: false, error: "", compiling: false };
 // 编纂这一生，拼成时代配置，存进存档（g.lifeEra），读档时重新注册。
 // 编纂约一两分钟：期间不让屏幕熄灭（同推演），并显示写到了哪一部分；页面若被系统收掉，回来时记得是谁、可一键重来
 const LIFE_PENDING = "altertale-life-pending";
@@ -1515,7 +1516,7 @@ async function lifeResume() {
   if (!d || lifePick.who || Date.now() - d.at > 864e5) return;
   if (d.thin && !AT.lives.pilot) try { await lifeScript("pilot"); } catch (e) { return; }
   if (d.civ === "west") try { await lifeWestLoad(); } catch (e) { return; }
-  const r = (d.civ === "west" ? AT.life.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])]).find(r => r[0] === d.name && r[4].join() === d.books.join());
+  const r = AT.life.all(d.civ === "west" ? "west" : "hx").find(r => r[0] === d.name && r[4].join() === d.books.join());
   if (!r) return;
   const p = AT.life.person(r);
   if (d.pull && AT.engine.PULL[d.pull]) { lifePick.pull = d.pull; if ($("#lifePull")) { $("#lifePull").value = d.pull; $("#lifePullNote").textContent = PULL_NOTE[d.pull]; } }
@@ -1551,6 +1552,10 @@ const lifeLoad = id => AT.lifeBooks[id] ? Promise.resolve() : new Promise((ok, n
   const s = document.createElement("script");
   s.src = `data/lives/${id}.js`; s.onload = ok; s.onerror = () => no(new Error(id)); document.head.appendChild(s);
 });
+// 朝代下拉：只列当前文明里有人的朝代与时代
+function lifeEraOptions() {
+  return `<option value="">不限朝代</option>${AT.lives.eras.filter((e, i, a) => a.indexOf(e) === i && AT.life.pool({ civ: lifePick.civ, era: e }).length).map(e => `<option${e === lifePick.era ? " selected" : ""}>${esc(e)}</option>`).join("")}`;
+}
 function renderLifeCard() {
   const p = lifePick.who;
   if (!p) return lifePick.error ? `<p class="rp-m">${esc(lifePick.error)}</p>` : "";
@@ -1631,10 +1636,11 @@ function renderIntro() {
       </section>`; }).join("")}`)}
     ${pane("life", homePick.tab, AT.lives ? `
     ${AT.lives ? `<section class="era-pick first" id="lifePick">
-        <h2><span class="era-no">随机一生 · 试点</span>历史人物的一生<small>据华夏舆图 · ${AT.lives.people.length + (AT.lives.pilot || []).length} 人</small></h2>
+        <h2><span class="era-no">随机一生 · 试点</span>历史人物的一生<small>据华夏舆图、西方舆图 · ${AT.life.all().length} 人</small></h2>
         <p class="tag">抽一个历史人物，你就是此人。此人亲历的大事是这一生的骨架：照史书走，就照史书发生；改一个选择，此后的一生重新推演。</p>
         <div class="life-ctl">
-          <select id="lifeEra"><option value="">不限朝代</option>${AT.lives.eras.filter(e => AT.life.pool({ era: e }).length).map(e => `<option${e === lifePick.era ? " selected" : ""}>${esc(e)}</option>`).join("")}</select>
+          <select id="lifeCiv">${Object.entries(AT.life.CIVS).map(([k, v]) => `<option value="${k}"${k === lifePick.civ ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
+          <select id="lifeEra">${lifeEraOptions()}</select>
           <select id="lifeSize">${Object.entries(AT.life.SIZES).map(([k, v]) => `<option value="${k}"${k === lifePick.size ? " selected" : ""}>${esc(k ? v : "不限大小")}</option>`).join("")}</select>
           <select id="lifeRole">${Object.entries(AT.life.ROLES).map(([k, v]) => `<option value="${k}"${k === lifePick.role ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>
           <select id="lifePull" title="离开史书的路之后，史书把这一生往回拉的力度">${Object.entries(AT.engine.PULL).map(([k, v]) => `<option value="${k}"${k === lifePick.pull ? " selected" : ""}>收束：${esc(v)}</option>`).join("")}</select>
@@ -1646,7 +1652,7 @@ function renderIntro() {
           <datalist id="lifeNames"></datalist>
           <button class="ui-btn" id="lifeChoose" type="button">选此人</button>
         </div>
-        <div class="life-west"><span class="rp-m">西方人物（试点，西方史传笔调）：</span>${Object.entries(AT.life.WEST).map(([n, t]) => `<button class="ui-btn" type="button" data-west="${esc(n)}" title="${esc(t)}">${esc(n)}</button>`).join("")}</div>
+        <div class="life-west"><span class="rp-m">西方代表人物（西方史传笔调）：</span>${Object.entries(AT.life.WEST).map(([n, t]) => `<button class="ui-btn" type="button" data-west="${esc(n)}" title="${esc(t)}">${esc(n)}</button>`).join("")}</div>
         <p class="rp-m" id="lifePullNote">${PULL_NOTE[lifePick.pull]}</p>
         <div id="lifeCard">${renderLifeCard()}</div>
       </section>` : ""}` : `<p class="rp-m">随机一生的人物数据没有载入。</p>`)}
@@ -1949,6 +1955,7 @@ function bindIntro() {
     const count = () => { $("#lifeCount").textContent = `可抽 ${AT.life.pool(lifePick).length} 人`; };
     count(); bindLifeCard();
     $("#lifeEra").onchange = e => { lifePick.era = e.target.value; count(); };
+    $("#lifeCiv").onchange = e => { lifePick.civ = e.target.value; if (lifePick.era && !AT.life.pool({ civ: lifePick.civ, era: lifePick.era }).length) lifePick.era = ""; $("#lifeEra").innerHTML = lifeEraOptions(); count(); };
     $("#lifeSize").onchange = async e => {
       lifePick.size = e.target.value;
       if (lifePick.size === "pilot" && !AT.lives.pilot) { $("#lifeCount").textContent = "载入中…"; try { await lifeScript("pilot"); } catch (x) { $("#lifeCount").textContent = "史料稀少名单没载入"; return; } }
@@ -1956,13 +1963,13 @@ function bindIntro() {
     };
     $("#lifeRole").onchange = e => { lifePick.role = e.target.value; count(); };
     $("#lifePull").onchange = e => { lifePick.pull = e.target.value; $("#lifePullNote").textContent = PULL_NOTE[lifePick.pull]; };
-    // 直接选人：输入框联想主池与史料稀少的人（pilot.js 随页载入；万一没载入，找不到时再补载）
-    const names = () => { const seen = new Set(); $("#lifeNames").innerHTML = [...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => !seen.has(r[0]) && seen.add(r[0])).map(r => `<option value="${esc(r[0])}">${esc(`${r[2] || ""} ${r[8] || ""}`.trim().slice(0, 40))}</option>`).join("") + Object.entries(AT.life.WEST).map(([n, t]) => `<option value="${esc(n)}">${esc(`西方 · ${t}`)}</option>`).join(""); };
+    // 直接选人：输入框联想全部人物（华夏主池、史料稀少、西方，均随页载入；万一没载入，找不到时再补载）
+    const names = () => { const seen = new Set(); $("#lifeNames").innerHTML = AT.life.all().filter(r => !seen.has(r[0]) && seen.add(r[0])).map(r => `<option value="${esc(r[0])}">${esc(`${r[2] || ""} ${r[8] || ""}`.trim().slice(0, 40))}</option>`).join(""); };
     names();
     const choose = async () => {
       const name = $("#lifeName").value.trim(); if (!name) return;
       let p = AT.life.find(name);
-      if (!p && AT.life.WEST[name] && !AT.lives.west) { $("#lifeCount").textContent = "查找中…"; try { await lifeWestLoad(); } catch (x) {} p = AT.life.find(name); }
+      if (!p && !AT.lives.west) { $("#lifeCount").textContent = "查找中…"; try { await lifeWestLoad(); } catch (x) {} p = AT.life.find(name); }
       if (!p && !AT.lives.pilot) { $("#lifeCount").textContent = "查找中…"; try { await lifeScript("pilot"); names(); } catch (x) {} p = AT.life.find(name); }
       if (!p) { $("#lifeCount").textContent = `名单里没有「${name}」（只收亲历两件以上大事的人）`; return; }
       count(); lifeShow(p, "");

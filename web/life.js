@@ -6,26 +6,32 @@
   const P = row => ({ name: row[0], zi: row[10] === "west" ? "" : row[1], life: row[2], era: AT.lives.eras[row[3]], books: row[4], n: row[5], first: row[6], last: row[7], blurb: row[8], role: row[10] === "west" && L.WEST[row[0]] || ["臣将文士", "君主", "后妃"][row[9] || 0], ...(row[10] ? { civ: row[10] } : {}) });
   L.person = P;
 
-  // 西方人物（试点上网页）：西方舆图里史料较多的十二人，身份各异，不进随机抽签，在开局页单列、点名即选。
-  // 名单 data/lives/west/index.js（AT.lives.west，四百多人）点西方人物时才载入；页面只放出这几位。值为命签上的身份。
+  // 西方人物：data/lives/west/index.js（AT.lives.west，随页载入），与华夏人物一起抽签（Version 129 起全面上线）。
+  // L.WEST 是开局页单列的十二位代表人物（身份各异），值为命签上的身份；其余西方人物按名单里的身份栏。
   L.WEST = {
     "伯利克利": "政治家", "汉尼拔": "统帅", "恺撒": "统帅、独裁官", "西塞罗": "演说家、文人", "但丁": "诗人", "贞德": "农家女、军人",
     "哥伦布": "航海家", "米开朗琪罗": "艺术家", "马丁·路德": "宗教改革者", "伽利略": "科学家", "本杰明·富兰克林": "印刷商、科学家、外交家", "拿破仑·波拿巴": "将军、皇帝",
   };
-  L.westRows = () => (AT.lives.west || []).filter(r => L.WEST[r[0]]);
+  L.westRows = () => AT.lives.west || [];
+  // 文明：华夏（主池 + 史料稀少）与西方，各行末位标 "west" 的是西方
+  L.CIVS = { "": "华夏与西方", hx: "只抽华夏", west: "只抽西方" };
+  L.all = (civ = "") => [...(civ === "west" ? [] : [...AT.lives.people, ...(AT.lives.pilot || [])]), ...(civ === "hx" ? [] : L.westRows())];
+  const sameCiv = (r, civ) => (r[10] === "west") === (civ === "west");
 
   // 体量：小人物 5～9 件，大人物 10 件以上
   L.SIZES = { "": "不限", small: "小人物（5～9 件）", big: "大人物（10 件以上）", pilot: "史料稀少（2～4 件）" };
   // 史料稀少的人（data/lives/pilot.js，与 index.js 一同载入）：亲历 2～4 件，编纂时允许演绎细节。
   // 不限大小时也抽，按 THIN_WEIGHT 折算（1520 人是主池两倍多，折算后约三成抽到他们）
   L.THIN = 5;
+  // 亲历超过 L.BIG 件的大人物：编纂时事件只摘要点，至多挑 L.KEY 件要事写前提、定节点
+  L.BIG = 20; L.KEY = 18;
   // 身份：池里君主约占四成（帝王亲历的大事最多），不限身份时君主按 RULER_WEIGHT 折算，抽中的机会约降到两成
   L.ROLES = { "": "不限身份", minister: "臣将文士", ruler: "君主", consort: "后妃" };
   const ROLE_NO = { minister: 0, ruler: 1, consort: 2 };
   const RULER_WEIGHT = 0.35, THIN_WEIGHT = 0.15;
-  L.pool = (f = {}) => (f.size === "pilot" ? AT.lives.pilot || [] : f.size ? AT.lives.people : [...AT.lives.people, ...(AT.lives.pilot || [])]).filter(r =>
+  L.pool = (f = {}) => L.all(f.civ).filter(r =>
     (f.era == null || f.era === "" || AT.lives.eras[r[3]] === f.era) &&
-    (!f.size || f.size === "pilot" || (f.size === "small" ? r[5] < 10 : r[5] >= 10)) &&
+    (!f.size || (f.size === "pilot" ? r[5] < L.THIN : r[5] >= L.THIN && (f.size === "small" ? r[5] < 10 : r[5] >= 10))) &&
     (!f.role || (r[9] || 0) === ROLE_NO[f.role]));
   L.pick = (f, rand = Math.random, not) => {
     let pool = L.pool(f);
@@ -36,7 +42,7 @@
     for (const r of pool) { x -= w(r); if (x < 0) return P(r); }
     return P(pool[pool.length - 1]);
   };
-  L.find = name => { const r = AT.lives.people.find(r => r[0] === name) || (AT.lives.pilot || []).find(r => r[0] === name) || L.westRows().find(r => r[0] === name); return r ? P(r) : null; };
+  L.find = name => { const r = L.all().find(r => r[0] === name); return r ? P(r) : null; };
   L.book = id => AT.lives.books.find(b => b[0] === id);
   L.missing = p => p.books.filter(id => !AT.lifeBooks[id]);
 
@@ -90,9 +96,9 @@
   };
 
   // 换个视角：与此人同历大事、自己也在池里（主池或史料稀少）的人，[{p, shared, events}]，同历多的在前
-  L.byLife = life => { const all = life.civ === "west" ? L.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])]; const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
+  L.byLife = life => { const all = L.all().filter(r => sameCiv(r, life.civ)); const r = all.find(r => r[0] === life.name && r[4].join() === life.books.join()) || all.find(r => r[0] === life.name); return r ? P(r) : null; };
   L.related = (p, n = 6) => {
-    const evs = L.events(p), all = p.civ === "west" ? L.westRows() : [...AT.lives.people, ...(AT.lives.pilot || [])];
+    const evs = L.events(p), all = L.all().filter(r => sameCiv(r, p.civ));
     return L.costars(p, evs, 40).map(([w, k]) => {
       const r = all.find(r => r[0] === w && r[4].some(b => p.books.includes(b)));
       return r && { p: P(r), shared: k, events: evs.filter(e => e.who.includes(w)).map(e => e.t) };
@@ -155,7 +161,9 @@
 
   L.buildCompilePrompt = function (M) {
     const { p, bio, evs, co, places, background } = M, stops = M.stops || [], ch = M.chron;
-    const vols = p.books.map(id => L.book(id)).filter(Boolean);
+    // 亲历事件太多（汉武帝 54 件、朱元璋 92 件）：每件只摘要点，节点只落在最能改命的岔口，canon 只写这些要事，
+    // 其余的事照史在节点之间一笔带过（buildEra 给它们默认前提），免得一回塞五六件事、编纂结果逼近输出上限
+    const vols = p.books.map(id => L.book(id)).filter(Boolean), many = evs.length > L.BIG;
     return `你在为一个历史反事实推演游戏编纂开局。玩家将扮演历史人物「${p.name}」本人，从他一生的第一件大事之前开始，亲自在场行事；他亲历的史实是这一生的骨架：照史书走就照史书发生，改了选择，此后的一生重新推演，直到他去世。你要把下面的史料整理成推演用的设定。全部用中文，不得夹杂英文字母。（史料若表明此人是女子，下文的“他”一律作“她”。）${M.thin ? `此人史书记载很少，只有下面几件亲历事件；你要像《三国演义》把“过五关斩六将”从几句史文写成一回那样，以这几件史实为锚，借当时的大事、他同僚的经历和当时的制度，演绎出他一生其余的经历（下文要求里写明哪些地方可以演绎、怎样标明）。${ch ? "下面另有一份【生平】，所载经历同样是史实：先用生平排出照史的节点，演绎只填生平没写到的空档。" : ""}史实部分不得改动，演绎不得与史料矛盾，不得让他出现在史书写明他不在场的地方，也不得让他改变史书里大事的结局。` : "只依据下面的史料与公认的史实，不得编造史实；史料没写到的细处可以按当时制度与常理补出，但要合乎情理、不夸张。"}
 
 【此人】${p.name}${p.zi ? `，字${p.zi}` : ""}，${p.life || "生卒不详"}。${p.era}。
@@ -169,9 +177,9 @@ ${ch.years.map(([y, mo, pl, what]) => `- ${yr(y)}${mo ? (p.civ === "west" ? mo +
 【所在各卷（${p.civ === "west" ? "西方舆图" : "华夏舆图"}）】
 ${vols.map(b => `- 卷${b[5]}《${b[1]}》（${b[3]}）：${b[4]}`).join("\n")}
 
-【亲历事件】（编号固定，按时间先后；人物栏是事件里挂到的人）
-${evs.map(e => `${e.id}. ${yr(e.y)}${e.mo ? CN_MO[e.mo] + "月" : ""}${e.cal ? `（${e.cal.split(" · ")[0]}）` : ""} 「${e.t}」 ${e.p}${e.m ? `（${e.m}）` : ""}；${KN[e.k] || e.k}；人物：${e.who.join("、")}
-   ${cut(e.d, 260)}`).join("\n")}
+【亲历事件】（编号固定，按时间先后；人物栏是事件里挂到的人${many ? "；他一生亲历的事多，每件只摘要点" : ""}）
+${evs.map(e => `${e.id}. ${yr(e.y)}${e.mo ? CN_MO[e.mo] + "月" : ""}${e.cal ? `（${e.cal.split(" · ")[0]}）` : ""} 「${e.t}」 ${e.p}${e.m ? `（${e.m}）` : ""}；${KN[e.k] || e.k}；人物：${e.who.slice(0, many ? 5 : 99).join("、")}
+   ${cut(e.d, many ? 110 : 260)}`).join("\n")}
 ${stops.length ? `
 【行迹】（史书所载、没有单独成事的任职、贬谪、居住之处，按时间先后；也是史实，不编号，用来定他在各节点之间身在何处、任何官职）
 ${stops.map(s => `- ${yr(s.y)}${s.mo ? CN_MO[s.mo] + "月" : ""} ${s.p}${s.m ? `（${s.m}）` : ""}：${s.note}`).join("\n")}
@@ -186,7 +194,7 @@ ${background.map(b => `${b.id}. ${yr(b.y)}${b.mo ? CN_MO[b.mo] + "月" : ""} 「
 
 要求：
 1. 先判断每个亲历事件里${p.name}的角色：主导（他自己的决断）、卷入（他人主导、他在场受其影响）、提及（他只是被提到，如诗文、评语、他人的经历里顺带一句）。"提及"的事件不当作他的经历，不进节拍。
-${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"关键节点"，按时间先后。其中史实节点覆盖主导与卷入的事件（fulfills 列入编号，story 照史）；其余为演绎节点：史书没写、但合乎他的身份、时势与同僚经历的时刻（如赴任途中、某场大事里他所处的位置、与上官同僚的交往、家中变故），label 以"演绎·"开头，fulfills 留空，story 写出细节，并在开头注明依据（如"据B3，他时任某职，当在军中"）。${ch ? `生平里有年份的经历也是史实，可以单独成为史实节点：label 不加"演绎·"，fulfills 写 ["生平"]，story 照生平。先用亲历事件与生平排节点，排完仍有大段空档才加演绎节点，演绎节点不多于史实节点的两倍。` : "演绎节点不少于两个、不多于史实节点的两倍。"}节点的 label 写他此刻的做法（二十字以内，像他心里拿定的主意）；to 写推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；story 一百到二百五十字。最后一个节点的 to 是他去世（史书没写死因与年份的，按生卒或常理定，并在 story 里注明是演绎）。开局可以设在第一个演绎节点之前，让玩家早些上手。` : `2. 把主导与卷入的事件归成 4 到 10 个"关键节点"，每个节点是他一生中一个能拍板的时刻，按时间先后。节点的 label 写史实中他此刻的做法（二十字以内，像他心里拿定的主意，如"上疏力谏，请诛安禄山"）；to 写照史推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；fulfills 列入这一段发生的事件编号；story 写照史推演时这一段的经过（一百到二百五十字，只写史料里有的事，结果照史）。最后一个节点的 to 是他去世（或史料里他最后一件事之后的结局）。`}${stops.length ? `行迹里的任职、贬谪、居住也是史实：照史走的 story 按行迹交代他何时到何处、任何职${M.thin ? "，演绎节点不得与行迹矛盾" : ""}。` : ""}${ch ? `【生平】所载也是史实：照史走的 story 按生平交代他何时在何处、任何职${M.thin ? "，演绎节点不得与生平矛盾" : ""}；生平与亲历事件冲突时以亲历事件为准，存疑之处不当作定论。` : ""}
+${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"关键节点"，按时间先后。其中史实节点覆盖主导与卷入的事件（fulfills 列入编号，story 照史）；其余为演绎节点：史书没写、但合乎他的身份、时势与同僚经历的时刻（如赴任途中、某场大事里他所处的位置、与上官同僚的交往、家中变故），label 以"演绎·"开头，fulfills 留空，story 写出细节，并在开头注明依据（如"据B3，他时任某职，当在军中"）。${ch ? `生平里有年份的经历也是史实，可以单独成为史实节点：label 不加"演绎·"，fulfills 写 ["生平"]，story 照生平。先用亲历事件与生平排节点，排完仍有大段空档才加演绎节点，演绎节点不多于史实节点的两倍。` : "演绎节点不少于两个、不多于史实节点的两倍。"}节点的 label 写他此刻的做法（二十字以内，像他心里拿定的主意）；to 写推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；story 一百到二百五十字。最后一个节点的 to 是他去世（史书没写死因与年份的，按生卒或常理定，并在 story 里注明是演绎）。开局可以设在第一个演绎节点之前，让玩家早些上手。` : `2. 把主导与卷入的事件归成 4 到 10 个"关键节点"，每个节点是他一生中一个能拍板的时刻，按时间先后。节点的 label 写史实中他此刻的做法（二十字以内，像他心里拿定的主意，如"上疏力谏，请诛安禄山"）；to 写照史推演到此为止的时间（如"公元736年十一月下旬"，公元前写"前206年二月下旬"）；fulfills 列入这一段发生的事件编号；story 写照史推演时这一段的经过（一百到二百五十字，只写史料里有的事，结果照史）。最后一个节点的 to 是他去世（或史料里他最后一件事之后的结局）。${many ? `他一生大事很多（${evs.length} 件），节点只有十个上下，不必每件都成节点：先挑出至多 ${L.KEY} 件"要事"，即一生中最能改命的岔口（他亲自拍板、换一个做法此后的路就大不相同的时刻，如定策出兵、立废储君、大改国策、生死关头），节点就落在其中最要紧的几件上，一个节点只装一件大决断；其余的事列进时间所在节点的 fulfills，在 story 里用一两句交代。` : ""}`}${stops.length ? `行迹里的任职、贬谪、居住也是史实：照史走的 story 按行迹交代他何时到何处、任何职${M.thin ? "，演绎节点不得与行迹矛盾" : ""}。` : ""}${ch ? `【生平】所载也是史实：照史走的 story 按生平交代他何时在何处、任何职${M.thin ? "，演绎节点不得与生平矛盾" : ""}；生平与亲历事件冲突时以亲历事件为准，存疑之处不当作定论。` : ""}
 3. 开局（start）设在第一个节点的决断之前${M.thin ? "（第一个节点可以是演绎节点；此时 label 去掉“演绎·”三字作为第一个选项）" : ""}：写出此刻的局势、他的处境与三个选项，第一个选项就是第一个节点的 label（canon: true），另两项方向不同、各有代价，都合乎他的为人。${p.civ === "west" ? `text 是开篇的一章历史小说（仿西方史传与历史小说的通行中译本，用现代汉语书面语，不用章回体套话与文言虚词，年份写阿拉伯数字（如"1592年"），一律用第三人称写${p.name}，不得用第二人称"你"，四百到六百字，分三到五段，段间空行，重场面与细节、少空泛议论，结尾落到他要拿主意的时刻，不替他做决定），title 是这一章的章名（"第一章　"开头，一个短语）。人物卡里的称呼与头衔用当时当地的（如执政官、元老、陛下、阁下、将军），不用中国的官名、表字与"主公"之类。` : `text 是开篇的一回小说（半文半白，章回体，一律用第三人称写${p.name}，不得用第二人称"你"，四百到六百字，分三到五段，段间空行，重白描、动作与对白、忌堆砌四字成语，结尾落到他要拿主意的时刻，不替他做决定），title 是这一回的回目（"第一回　"开头，对仗两句）。`}
 4. 人物卡（cards）：${p.name}本人，以及开局与前两个节点里会出场的七到十四人；每人写此时的身份、旁人对他的称呼、阵营、性格、所求、底线、与${p.name}的关系，${M.thin ? "依据史料；史料没写的可按身份与时势合理补出，但不得虚构史书里没有的重要人物（家仆、随从、无名小吏除外）" : "只依据史料"}。
 5. 阵营（factions）：二到五方，键用一到两个字（如"唐""安"），值是全称；places 给每个地点标出开局时归哪一方。
@@ -235,7 +243,7 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
     "choices": [{"label":"…","plan":"具体怎么做，六十字以内","detail":"利弊，四十字以内","by":"","uses":["facts 的 id"],"canon":true}]
   }
 }
-说明：roles、canon 覆盖全部亲历事件；background 覆盖全部 B 编号；地名一律取自地点表（细处写在括号里，如"长安（中书省）"）；figures 列八到十二人；整个 JSON 控制在一万二千字以内。`;
+说明：${many ? `roles 覆盖全部亲历事件；canon 只写挑出的要事（至多 ${L.KEY} 条），其余不写` : "roles、canon 覆盖全部亲历事件"}；background 覆盖全部 B 编号；地名一律取自地点表（细处写在括号里，如"长安（中书省）"）；figures 列八到十二人；整个 JSON 控制在一万二千字以内。`;
   };
 
   // 地图：经纬度投影到 400×236，留边；驿程按直线距离 ×1.3 估算，三档每日约 200 / 100 / 40 里… 按公里计
@@ -448,7 +456,7 @@ ${M.thin ? `2. 史料只有寥寥几件，要演绎成一生：定 4 到 7 个"�
   // 投影：编纂时存的 [k, ox, oy]；早先的存档没有，按此人的行迹重算
   L.proj = function (ev) {
     if (ev.proj) return ev.proj;
-    const p = ([...AT.lives.people, ...(AT.lives.pilot || [])].filter(r => r[0] === ev.life.name).map(P).find(q => q.books.join() === ev.life.books.join())) || L.find(ev.life.name);
+    const p = (L.all().filter(r => r[0] === ev.life.name && sameCiv(r, ev.life.civ)).map(P).find(q => q.books.join() === ev.life.books.join())) || L.find(ev.life.name);
     if (!p) return null;
     // 按存下的地点坐标反推（编纂时的取景可能与现在的规则不同）
     const pl = L.material(p).places.filter(x => ev.places[x.name]);
