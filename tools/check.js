@@ -140,6 +140,7 @@ console.log("\n== 随机一生（华夏舆图） ==");
 {
   require(path.join(ROOT, "web", "data", "lives", "index.js"));
   require(path.join(ROOT, "web", "data", "lives", "pilot.js"));
+  require(path.join(ROOT, "web", "data", "lives", "west", "index.js"));
   require(path.join(ROOT, "web", "life.js"));
   const L = AT.life, R = AT.lives.rule;
   for (const b of AT.lives.books) {
@@ -164,6 +165,18 @@ console.log("\n== 随机一生（华夏舆图） ==");
     m++;
   }
   console.log(`  试点池 ${m} 人`);
+  // 西方人物（西方舆图）：亲历 2 件以上、1911 年以前，身份只能是 0/1/2，十二位代表人物都在
+  let w = 0;
+  for (const r of AT.lives.west) {
+    const p = L.person(r), evs = L.events(p);
+    if (r[10] !== "west") fail(`西方 ${p.name}：没有文明标记`);
+    if (evs.length !== p.n || evs.length < R.pilotMin) fail(`西方 ${p.name}：亲历事件 ${evs.length} 件，与名单所记 ${p.n} 不符或不足 ${R.pilotMin} 件`);
+    if (evs.some(e => e.y > R.lastYear)) fail(`西方 ${p.name}：有 ${R.lastYear} 年以后的事件`);
+    if (![0, 1, 2].includes(r[9])) fail(`西方 ${p.name}：身份 ${r[9]}`);
+    w++;
+  }
+  for (const n of Object.keys(L.WEST)) if (!L.find(n) || L.find(n).civ !== "west") fail(`西方代表人物 ${n} 不在名单里`);
+  console.log(`  西方 ${w} 人（史料稀少 ${AT.lives.west.filter(r => r[5] < L.THIN).length}，君主 ${AT.lives.west.filter(r => r[9] === 1).length}），不限时抽中西方约 ${Math.round(100 * Array.from({ length: 4000 }, (_, i) => L.pick({}, () => ((i * 9301 + 49297) % 233280) / 233280)).filter(p => p.civ === "west").length / 4000)}%`);
   for (const [id, B] of Object.entries(AT.lifeBooks)) for (const e of B.events) for (const w of e[9]) if (!e[10].includes(w) && !B.people[w]) fail(`${id}：事件「${e[3]}」的人物 ${w} 不在本卷人物表`);
   console.log(`  抽签池 ${n} 人，分卷 ${Object.keys(AT.lifeBooks).length} 个`);
   // 编纂样本：用存下的真实编纂结果重新拼时代，跑一遍提示词生成与配置检查

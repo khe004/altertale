@@ -1,0 +1,9 @@
+{
+  "name": "altertale-bios",
+  "private": true,
+  "type": "module",
+  "description": "随机一生：人物编年生平的批量整理脚本（只在本机跑，不进网页）",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0"
+  }
+}
