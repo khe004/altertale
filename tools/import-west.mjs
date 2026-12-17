@@ -43,7 +43,7 @@ for (const p of people) {
 }
 pool.sort((a, b) => a[6] - b[6]);
 mkdirSync(OUT, { recursive: true });
-for (const f of readdirSync(OUT)) if (f.endsWith('.js')) unlinkSync(join(OUT, f));
+for (const f of readdirSync(OUT)) if (f.endsWith('.js') && f !== 'geo.js') unlinkSync(join(OUT, f));
 const head = '// 由 tools/import-west.mjs 从西方舆图（khe004/huaxia_map series/west，CC BY-SA 4.0）生成，不要手改。\n';
 writeFileSync(join(OUT, 'index.js'), head + `(function (AT) {
   const L = AT.lives, base = L.eras.length, W = ${JSON.stringify({ eras, books: books.filter(b => need.has(b[0].slice(5))), people: pool })};
